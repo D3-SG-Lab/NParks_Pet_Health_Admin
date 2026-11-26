@@ -64,7 +64,18 @@ All 17 pages are implemented: pp.1–15 as screens, p.16 as responsive behaviour
 
 The NParksPetHealth API v1 is integrated wherever a screen has a matching endpoint; see [`API_MAPPING.md`](API_MAPPING.md) for the mapping, the screens that stay on demo data and the live-API results.
 
-## Quality gates (last run, 2026-11-13)
+## Quality gates (last run, 2026-11-26 — redesign + new endpoints)
+
+| Check                                            | Result                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`                                   | 0 errors, 0 warnings                                                                                                                                                                                                                                                                                |
+| `npm run typecheck` (strict)                     | 0 errors                                                                                                                                                                                                                                                                                            |
+| `npm test` (Vitest)                              | 12 files, **88 tests passed** (adds 13 for case/triage mappers and request bodies)                                                                                                                                                                                                                  |
+| `npm run build`                                  | Succeeded: 28 routes                                                                                                                                                                                                                                                                                |
+| `npm run test:e2e` (demo mode)                   | **15 passed**: sign-in, account switch, access denied, every screen at 1440 / 768 / 375 px with no console errors or horizontal scroll, review → new case, close/reopen case, add follow-up, release blocked by open case, record dose, observation + AI confirm, add contractor, assign from Today |
+| `npm run test:e2e:api` (API mode, contract mock) | **17 passed**: adds timeline + AI summary, recent animals, Today from `/cases` + review queue with follow-up PATCH, case reassign / tick follow-up / close, review routing (new-case, timeline-only)                                                                                                |
+
+## Previous quality gates (2026-11-13)
 
 | Check                                            | Result                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -11,7 +11,10 @@ export interface ChipOption<T extends string> {
   count?: number
 }
 
-/** Pill filter chips — selected chip is navy ("Open 5", "Needs review 2"). */
+/**
+ * Pill tabs (design "One filter row: pills + search"): selected = ink pill,
+ * others plain text; counts sit beside the label.
+ */
 export function FilterChips<T extends string>({
   options,
   value,
@@ -26,7 +29,7 @@ export function FilterChips<T extends string>({
   ariaLabel?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cn("flex flex-wrap items-center gap-2", className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn("thin-scroll flex items-center gap-1 overflow-x-auto", className)}>
       {options.map((o) => {
         const selected = o.value === value
         return (
@@ -37,18 +40,13 @@ export function FilterChips<T extends string>({
             aria-checked={selected}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none",
-              selected ? "border-navy bg-navy text-navy-foreground" : "border-border-strong bg-card text-foreground hover:bg-subtle"
+              "inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+              selected ? "bg-primary font-semibold text-primary-foreground" : "text-foreground/75 hover:bg-card hover:text-foreground"
             )}
           >
             {o.label}
             {o.count !== undefined ? (
-              <span
-                className={cn(
-                  "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] tabular-nums",
-                  selected ? "bg-white/15" : "bg-muted text-muted-foreground"
-                )}
-              >
+              <span className={cn("text-[14px] font-medium tabular-nums", selected ? "text-white/70" : "text-muted-foreground")}>
                 {o.count}
               </span>
             ) : null}
@@ -59,7 +57,7 @@ export function FilterChips<T extends string>({
   )
 }
 
-/** Search field with leading icon and clear button. */
+/** Pill search field with leading icon, clear button and optional "/" hint. */
 export function SearchInput({
   value,
   onChange,
@@ -67,6 +65,7 @@ export function SearchInput({
   className,
   ariaLabel,
   autoFocus,
+  shortcut,
 }: {
   value: string
   onChange: (value: string) => void
@@ -74,10 +73,12 @@ export function SearchInput({
   className?: string
   ariaLabel?: string
   autoFocus?: boolean
+  /** Shows the "/" key hint (the global shortcut focuses this field). */
+  shortcut?: boolean
 }) {
   return (
     <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Search className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
       <input
         type="search"
         value={value}
@@ -85,23 +86,28 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={ariaLabel ?? placeholder}
-        className="h-10 w-full rounded-lg border border-transparent bg-muted pr-9 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-primary/15 [&::-webkit-search-cancel-button]:hidden"
+        data-shortcut={shortcut ? "/" : undefined}
+        className="h-12 w-full rounded-full border border-border-strong bg-card pr-11 pl-11 text-[15px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/30 focus-visible:ring-3 focus-visible:ring-link/15 [&::-webkit-search-cancel-button]:hidden"
       />
       {value ? (
         <button
           type="button"
           onClick={() => onChange("")}
-          className="absolute top-1/2 right-2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-border hover:text-foreground"
+          className="absolute top-1/2 right-3 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
           aria-label="Clear search"
         >
-          <X className="size-3.5" />
+          <X className="size-4" />
         </button>
+      ) : shortcut ? (
+        <kbd className="pointer-events-none absolute top-1/2 right-4 inline-flex h-6 min-w-6 -translate-y-1/2 items-center justify-center rounded-md bg-muted px-1.5 font-sans text-xs text-muted-foreground">
+          /
+        </kbd>
       ) : null}
     </div>
   )
 }
 
-/** Segmented control ("AM session | PM session", "1× daily | 2× daily …"). */
+/** Segmented control ("Dog | Cat | Other", "AM | PM", "1× | 2× daily | 3×"): grey track, ink selected pill. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -118,7 +124,7 @@ export function Segmented<T extends string>({
   size?: "default" | "sm"
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cn("inline-flex rounded-xl bg-muted p-1", className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn("inline-flex rounded-full bg-muted p-1", className)}>
       {options.map((o) => {
         const selected = o.value === value
         return (
@@ -130,11 +136,9 @@ export function Segmented<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              "flex-1 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none disabled:opacity-50",
-              size === "sm" ? "h-8" : "h-9",
-              selected
-                ? "bg-card font-semibold text-foreground shadow-[0_1px_2px_rgb(20_35_42/0.12)]"
-                : "text-muted-foreground hover:text-foreground"
+              "flex-1 rounded-full px-4 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none disabled:opacity-50",
+              size === "sm" ? "h-8 px-3 text-sm" : "h-10",
+              selected ? "bg-primary font-semibold text-primary-foreground" : "text-foreground/70 hover:text-foreground"
             )}
           >
             {o.label}
@@ -145,7 +149,7 @@ export function Segmented<T extends string>({
   )
 }
 
-/** Underlined page tabs ("Active 42 | Arriving today 2 | …"). */
+/** Page tabs — same pill treatment as the filter row. */
 export function PageTabs<T extends string>({
   tabs,
   value,
@@ -158,10 +162,7 @@ export function PageTabs<T extends string>({
   className?: string
 }) {
   return (
-    <div
-      role="tablist"
-      className={cn("thin-scroll relative -mx-4 flex gap-6 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0", className)}
-    >
+    <div role="tablist" className={cn("thin-scroll flex items-center gap-1 overflow-x-auto", className)}>
       {tabs.map((t) => {
         const selected = t.value === value
         return (
@@ -172,13 +173,15 @@ export function PageTabs<T extends string>({
             aria-selected={selected}
             onClick={() => onChange(t.value)}
             className={cn(
-              "relative -mb-px flex h-11 shrink-0 items-center gap-2 border-b-2 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none",
-              selected ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              "inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+              selected ? "bg-primary font-semibold text-primary-foreground" : "text-foreground/75 hover:bg-card hover:text-foreground"
             )}
           >
             {t.label}
             {t.count !== undefined ? (
-              <span className={cn("text-xs tabular-nums", selected ? "text-primary" : "text-muted-foreground")}>{t.count}</span>
+              <span className={cn("text-[14px] font-medium tabular-nums", selected ? "text-white/70" : "text-muted-foreground")}>
+                {t.count}
+              </span>
             ) : null}
           </button>
         )

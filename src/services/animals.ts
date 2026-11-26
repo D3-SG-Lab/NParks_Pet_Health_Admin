@@ -47,6 +47,7 @@ import { isApiMode } from "./api/config"
 import * as remote from "./remote/animals"
 import { invalidateLiveHealth } from "./remote/health"
 import { notInApi } from "./remote/mappers"
+import { recentAnimals as remoteRecentAnimals } from "./remote/triage"
 
 export { loadExamDraft, saveExamDraft } from "./remote/animals"
 
@@ -576,6 +577,12 @@ export async function recordAnimalExport(animalId: string | null, label: string,
 // ---------------------------------------------------------------------------
 // Global search (top bar) — kennel code, name, microchip or case no.
 // ---------------------------------------------------------------------------
+
+/** Animals the user opened last (API: `GET /me/recent-animals`; demo data has no view history). */
+export async function recentAnimals(): Promise<{ animal: Animal; speciesName: string; viewedAt: string }[]> {
+  if (isApiMode()) return remoteRecentAnimals()
+  return []
+}
 
 export interface SearchResult {
   kind: "animal" | "case"

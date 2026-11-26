@@ -1,46 +1,56 @@
 "use client"
 
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import {
-  CircleCheckIcon,
-  InfoIcon,
-  TriangleAlertIcon,
-  CircleAlertIcon,
-  Loader2Icon,
-} from "lucide-react"
+import { Check, Info, Loader2Icon } from "lucide-react"
+
+/** Coloured icon disc on the ink toast ("✓", "!", "i"). */
+function Disc({ className, children }: { className: string; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white ${className}`}>
+      {children}
+    </span>
+  )
+}
 
 /**
- * Toasts follow the "Toasts & banners" reference (Admin_Design.pdf p.17):
- * solid green for success, solid red for errors, soft amber/blue otherwise.
+ * Feedback toasts (design "Feedback · toasts and empty state"): ink pill, coloured
+ * icon disc, white text, optional pill action ("Undo", "Reload", "Refresh").
  */
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
-      theme="light"
-      position="bottom-right"
+      theme="dark"
+      position="bottom-center"
       className="toaster group"
       icons={{
-        success: <CircleCheckIcon className="size-[18px]" />,
-        info: <InfoIcon className="size-[18px]" />,
-        warning: <TriangleAlertIcon className="size-[18px]" />,
-        error: <CircleAlertIcon className="size-[18px]" />,
-        loading: <Loader2Icon className="size-[18px] animate-spin" />,
+        success: (
+          <Disc className="bg-success">
+            <Check className="size-3.5" strokeWidth={3} />
+          </Disc>
+        ),
+        info: (
+          <Disc className="bg-link">
+            <Info className="size-3.5" strokeWidth={3} />
+          </Disc>
+        ),
+        warning: <Disc className="bg-[#f0a42b]">!</Disc>,
+        error: <Disc className="bg-destructive">!</Disc>,
+        loading: <Loader2Icon className="size-5 animate-spin" />,
       }}
       toastOptions={{
         unstyled: true,
         classNames: {
           toast:
-            "flex w-[min(92vw,420px)] items-center gap-3 rounded-xl border px-4 py-3.5 text-sm font-medium shadow-[var(--shadow-raised)] font-sans",
+            "flex w-fit max-w-[min(92vw,520px)] items-center gap-3 rounded-full bg-primary py-2.5 pr-2.5 pl-4 font-sans text-[15px] font-medium text-white shadow-[var(--shadow-raised)]",
           title: "leading-snug",
-          description: "text-[13px] font-normal opacity-90",
-          success: "border-transparent bg-[#146c42] text-white",
-          error: "border-transparent bg-[#8e1c12] text-white",
-          warning: "border-warning-border bg-warning-soft text-warning",
-          info: "border-info-border bg-info-soft text-info",
-          default: "border-border bg-card text-foreground",
-          actionButton:
-            "ml-auto shrink-0 rounded-md px-2 py-1 text-sm font-semibold underline-offset-4 hover:underline",
-          cancelButton: "shrink-0 rounded-md px-2 py-1 text-sm",
+          description: "text-[13px] font-normal text-white/70",
+          success: "",
+          error: "",
+          warning: "",
+          info: "",
+          default: "",
+          actionButton: "ml-2 shrink-0 rounded-full bg-white/12 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20",
+          cancelButton: "shrink-0 rounded-full px-3 py-2 text-sm text-white/70",
         },
       }}
       {...props}

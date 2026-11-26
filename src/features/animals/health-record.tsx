@@ -4,27 +4,20 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
-import { EvidenceViewer, MediaThumb } from "@/components/common/evidence"
-import { FilterChips } from "@/components/common/filters"
-import { EmptyState, PanelSkeleton, QueryError } from "@/components/common/states"
-import { Panel, PanelHeader } from "@/components/common/surfaces"
-import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { fmtDayHeading, fmtTime } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import { ApiNotices } from "@/components/common/api-banners"
-import { getTimeline, type TimelinePeriod } from "@/services/animals"
+import { EvidenceViewer, MediaThumb } from "@/components/common/evidence"
+import { PageTabs } from "@/components/common/filters"
+import { EmptyState, PanelSkeleton, QueryError } from "@/components/common/states"
+import { Panel } from "@/components/common/surfaces"
+import { Button } from "@/components/ui/button"
+import { todayISO, addDays } from "@/lib/clock"
+import { fmtDayShort, fmtTime } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { getTimeline } from "@/services/animals"
 import type { TimelineEntry, TimelineType } from "@/services/derive"
 import type { MediaRef } from "@/types/domain"
 
-const PAGE = 7
-
-const DOT: Record<TimelineEntry["tone"], string> = {
-  success: "border-success text-success",
-  abnormal: "border-abnormal text-abnormal",
-  neutral: "border-muted-foreground text-muted-foreground",
-  case: "border-navy text-navy",
-}
+const PAGE = 5
 
 export interface TimelineFocus {
   refId: string
@@ -32,35 +25,60 @@ export interface TimelineFocus {
   nonce: number
 }
 
-/** Longitudinal health record (BE-020 / FE-014): filter by type & period, grouped by day. */
+/** Two-letter tile per record ("AM", "PM", "RX", "OB", "IN", "CS"). */
+function tileOf(e: TimelineEntry): { code: string; className: string } {
+  const abnormal = e.tone === "abnormal"
+  switch (e.type) {
+    case "inspection": {
+      const session = /\bPM\b/i.test(e.title) ? "PM" : /\bAM\b/i.test(e.title) ? "AM" : "CK"
+      return { code: session, className: abnormal ? "bg-warning-soft text-warning" : "bg-success-soft text-success" }
+    }
+    case "observation":
+      return { code: "OB", className: "bg-warning-soft text-warning" }
+    case "medication":
+      return { code: "RX", className: "bg-muted text-foreground/80" }
+    case "exam":
+      return { code: "IN", className: "bg-muted text-foreground/80" }
+    default:
+      return { code: "CS", className: "bg-info-soft text-info" }
+  }
+}
+
+function dayLabel(at: string): string {
+  const day = at.slice(0, 10)
+  if (day === todayISO()) return "Today"
+  if (day === addDays(todayISO(), -1)) return "Yesterday"
+  return fmtDayShort(at)
+}
+
+type Filter = TimelineType | "all"
+
+/** Health record timeline: All · Inspections · Observations · Meds, newest first, "Load earlier". */
 export function HealthRecord({
   animalId,
-  arrivalDate,
   animalLabel,
   focus,
 }: {
   animalId: string
-  arrivalDate: string
+  arrivalDate?: string
   animalLabel: string
   focus: TimelineFocus | null
 }) {
-  const [type, setType] = useState<TimelineType | "all">("all")
-  const [period, setPeriod] = useState<TimelinePeriod>("stay")
+  const [type, setType] = useState<Filter>("all")
   const [limit, setLimit] = useState(PAGE)
   const [viewer, setViewer] = useState<{ items: MediaRef[]; index: number | null; title: string }>({ items: [], index: null, title: "" })
   const [appliedFocus, setAppliedFocus] = useState<number | null>(null)
 
-  // A new citation click resets the filters so the cited record is guaranteed to be listed.
+  // A citation click resets the filter so the cited record is listed.
   if (focus && focus.nonce !== appliedFocus) {
     setAppliedFocus(focus.nonce)
     setType("all")
-    setPeriod("stay")
     setLimit(500)
   }
 
   const q = useQuery({
-    queryKey: ["timeline", animalId, type, period, limit],
-    queryFn: () => getTimeline(animalId, { type, period, limit }),
+    queryKey: ["timeline", animalId, type, "stay", limit],
+    queryFn: () => getTimeline(animalId, { type, period: "stay", limit }),
     placeholderData: keepPreviousData,
   })
 
@@ -70,141 +88,95 @@ export function HealthRecord({
     el?.scrollIntoView({ behavior: "smooth", block: "center" })
   }, [focus, q.data])
 
-  const groups: { day: string; entries: TimelineEntry[] }[] = []
-  for (const e of q.data?.entries ?? []) {
-    const day = e.at.slice(0, 10)
-    const g = groups.at(-1)
-    if (g && g.day === day) g.entries.push(e)
-    else groups.push({ day, entries: [e] })
-  }
-
-  const resetLimit =
-    <T,>(set: (v: T) => void) =>
-    (v: T) => {
-      set(v)
-      setLimit(PAGE)
-    }
+  const entries = q.data?.entries ?? []
 
   return (
     <Panel className="overflow-hidden">
-      <PanelHeader
-        title="Health record"
-        actions={
-          <FilterChips
-            ariaLabel="Record type"
-            value={type}
-            onChange={resetLimit(setType)}
-            options={[
-              { value: "all", label: "All" },
-              { value: "inspection", label: "Inspections" },
-              { value: "observation", label: "Observations" },
-              { value: "medication", label: "Medication" },
-              { value: "case", label: "Cases" },
-              { value: "exam", label: "Exam" },
-            ]}
-          />
-        }
-      />
-      <div className="px-5 pb-4">
-        <Select value={period} onValueChange={(v) => resetLimit(setPeriod)(v as TimelinePeriod)}>
-          <SelectTrigger className="w-[170px]" aria-label="Period">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="stay">Whole stay</SelectItem>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="7d">Last 7 days</SelectItem>
-            <SelectItem value="30d">Last 30 days</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-6 pb-2 sm:px-7">
+        <h2 className="text-section">Health record</h2>
+        <PageTabs
+          value={type}
+          onChange={(v) => {
+            setType(v)
+            setLimit(PAGE)
+          }}
+          tabs={[
+            { value: "all", label: "All" },
+            { value: "inspection", label: "Inspections" },
+            { value: "observation", label: "Observations" },
+            { value: "medication", label: "Meds" },
+          ]}
+        />
       </div>
-      {q.data?.notices.length ? <ApiNotices notices={q.data.notices} className="mx-5 mb-4" /> : null}
-      <div className="border-t border-border">
-        {q.isPending ? (
-          <PanelSkeleton lines={6} />
-        ) : q.isError ? (
-          <QueryError error={q.error} onRetry={() => q.refetch()} title="Couldn’t load the health record" />
-        ) : groups.length === 0 ? (
-          <EmptyState icon="search" title="No records" description="Nothing recorded for this filter and period." />
-        ) : (
-          <ol className="px-5 py-2">
-            {groups.map((g) => (
-              <li key={g.day} className="border-b border-border py-3 last:border-b-0">
-                <h3 className="mb-2 text-sm font-semibold">
-                  {fmtDayHeading(g.day)}
-                  {g.day === arrivalDate ? " · Arrival" : ""}
-                </h3>
-                <ol className="relative">
-                  {g.entries.map((e, i) => (
-                    <li
-                      key={e.id}
-                      data-ref={e.refId}
-                      className={cn(
-                        "relative grid grid-cols-[44px_20px_minmax(0,1fr)] gap-x-3 rounded-lg py-2 transition-colors",
-                        focus?.refId === e.refId && "bg-ai-soft ring-1 ring-ai-border"
-                      )}
-                    >
-                      <span className="pt-0.5 font-mono text-xs text-muted-foreground">{fmtTime(e.at)}</span>
-                      <span className="relative flex justify-center">
-                        {i < g.entries.length - 1 ? <span className="absolute top-5 bottom-[-12px] w-px bg-border" aria-hidden /> : null}
-                        <span
-                          className={cn(
-                            "relative mt-0.5 inline-flex size-4 items-center justify-center rounded-full border-2 bg-card",
-                            DOT[e.tone]
-                          )}
-                          aria-hidden
-                        >
-                          <span className="size-1.5 rounded-full bg-current" />
-                        </span>
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold">
-                          {e.title}
-                          {e.titleRef ? (
-                            e.href ? (
-                              <Link href={e.href} className="ml-1 font-mono text-[13px] text-primary hover:underline">
-                                {e.titleRef}
-                              </Link>
-                            ) : (
-                              <span className="ml-1 font-mono text-[13px] text-muted-foreground">{e.titleRef}</span>
-                            )
-                          ) : null}
-                        </p>
-                        <p
-                          className={cn(
-                            "text-[13px] text-muted-foreground",
-                            e.tone === "abnormal" && e.type === "inspection" && "text-abnormal"
-                          )}
-                        >
-                          {e.detail}
-                        </p>
-                        {e.media.length ? (
-                          <div className="mt-2 flex gap-2">
-                            {e.media.map((m, idx) => (
-                              <MediaThumb
-                                key={m.id}
-                                media={m}
-                                size="sm"
-                                onClick={() => setViewer({ items: e.media, index: idx, title: animalLabel })}
-                              />
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
+      {q.data?.notices.length ? <ApiNotices notices={q.data.notices} className="mx-6 mb-2 sm:mx-7" /> : null}
+      {q.isPending ? (
+        <PanelSkeleton lines={6} className="px-7" />
+      ) : q.isError ? (
+        <QueryError error={q.error} onRetry={() => q.refetch()} title="Couldn’t load the health record" />
+      ) : entries.length === 0 ? (
+        <EmptyState icon="search" title="No records yet" description="Nothing recorded for this filter." />
+      ) : (
+        <ol className="px-6 pt-3 pb-2 sm:px-7">
+          {entries.map((e, i) => {
+            const tile = tileOf(e)
+            return (
+              <li
+                key={e.id}
+                data-ref={e.refId}
+                className={cn(
+                  "grid grid-cols-[52px_40px_minmax(0,1fr)] gap-x-4 rounded-xl transition-colors sm:grid-cols-[64px_40px_minmax(0,1fr)]",
+                  focus?.refId === e.refId && "bg-ai-soft"
+                )}
+              >
+                <span className="pt-1.5 text-[14px] leading-5">
+                  <span className="block font-semibold text-foreground">{fmtTime(e.at)}</span>
+                  <span className="block text-[13px] text-muted-foreground">{dayLabel(e.at)}</span>
+                </span>
+                <span className="relative flex justify-center">
+                  {i < entries.length - 1 ? <span className="absolute top-11 bottom-0 w-px bg-border-strong" aria-hidden /> : null}
+                  <span
+                    className={cn("mt-1 inline-flex size-10 items-center justify-center rounded-xl text-xs font-bold", tile.className)}
+                    aria-hidden
+                  >
+                    {tile.code}
+                  </span>
+                </span>
+                <div className="min-w-0 pt-1 pb-6">
+                  <p className="text-[15px] font-semibold text-foreground">
+                    {e.title}
+                    {e.titleRef ? (
+                      e.href ? (
+                        <Link href={e.href} className="ml-1.5 text-[13px] font-medium text-link hover:underline">
+                          {e.titleRef}
+                        </Link>
+                      ) : (
+                        <span className="ml-1.5 text-[13px] font-medium text-muted-foreground">{e.titleRef}</span>
+                      )
+                    ) : null}
+                  </p>
+                  {e.detail ? <p className="mt-0.5 text-[15px] text-muted-foreground">{e.detail}</p> : null}
+                  {e.media.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {e.media.map((m, idx) => (
+                        <MediaThumb key={m.id} media={m} onClick={() => setViewer({ items: e.media, index: idx, title: animalLabel })} />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               </li>
-            ))}
-          </ol>
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-3.5 text-sm text-muted-foreground">
-        <span>{q.data ? `Showing ${q.data.entries.length} of ${q.data.total} records` : ""}</span>
+            )
+          })}
+        </ol>
+      )}
+      <div className="flex justify-center px-7 pb-7">
         {q.data && q.data.entries.length < q.data.total ? (
-          <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE * 2)} loading={q.isFetching}>
+          <Button variant="outline" onClick={() => setLimit((l) => l + PAGE * 2)} loading={q.isFetching}>
             Load earlier
           </Button>
+        ) : q.data && q.data.total > 0 ? (
+          <p className="text-[13px] text-muted-foreground">
+            {q.data.total} record{q.data.total === 1 ? "" : "s"} this stay
+          </p>
         ) : null}
       </div>
       <EvidenceViewer

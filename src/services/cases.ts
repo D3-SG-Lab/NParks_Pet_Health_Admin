@@ -22,7 +22,8 @@ import {
 import { CLOSE_REASON_LABEL, caseAiSummary, caseNextAction, speciesName, type NextAction } from "./derive"
 import { stayProgress } from "@/lib/clock"
 import { isApiMode } from "./api/config"
-import * as liveHealth from "./remote/health"
+import * as remoteCases from "./remote/cases"
+import { notInApi } from "./remote/mappers"
 
 export const CASE_STATUS_LABEL: Record<CaseStatus, string> = {
   open: "Open",
@@ -41,10 +42,9 @@ export interface CaseListItem {
   assigneeName: string
   observationCount: number
   nextAction: NextAction
-  /**
-   * API mode: derived from live inspections and observations (`remote/health.ts`).
-   * Read-only — the API has no case endpoints.
-   */
+  /** Follow-ups past their due date (API: `overdueFollowUps`). */
+  overdueFollowUps?: number
+  /** API mode: the case comes from `GET /cases` (notes and reopen have no endpoint). */
   live?: boolean
 }
 
@@ -57,13 +57,14 @@ function listItem(db: Db, c: HealthCase): CaseListItem {
     assigneeName: userName(db, c.assigneeId),
     observationCount: c.observationIds.length + c.inspectionIds.length,
     nextAction: caseNextAction(c),
+    overdueFollowUps: c.followUps.filter((f) => !f.done && f.dueAt < nowISO()).length,
   }
 }
 
 export async function listCases(
   params: { filter?: CaseFilter; search?: string } = {}
 ): Promise<{ items: CaseListItem[]; counts: Record<CaseFilter, number>; notices?: string[] }> {
-  if (isApiMode()) return liveHealth.listCases(params)
+  if (isApiMode()) return remoteCases.listCases(params)
   await delay()
   const db = getDb()
   const user = currentUser(db)
@@ -121,10 +122,12 @@ export interface CaseDetail extends CaseListItem {
   closedByName: string | null
   followUps: (FollowUp & { assigneeName: string; overdue: boolean })[]
   notes: (HealthCase["notes"][number] & { authorName: string })[]
+  /** API: an observation waiting to be routed into this case. */
+  pendingObservationId?: string | null
 }
 
 export async function getCase(id: string): Promise<CaseDetail> {
-  if (isApiMode()) return liveHealth.getCase(id)
+  if (isApiMode()) return remoteCases.getCase(id)
   await delay()
   const db = getDb()
   const c = db.cases.find((x) => x.id === id)
@@ -190,6 +193,7 @@ function mutateCase<T>(id: string, fn: (db: Db, c: HealthCase, animal: Animal) =
 }
 
 export async function assignCase(id: string, assigneeId: string): Promise<void> {
+  if (isApiMode()) return remoteCases.assignCase(id, assigneeId)
   await delay()
   const actor = requirePermission("cases", { what: "Assign case" })
   mutateCase(id, (db, c, animal) => {
@@ -244,6 +248,7 @@ export function addFollowUpRecord(db: Db, actorId: string, c: HealthCase, input:
 }
 
 export async function addFollowUp(id: string, input: FollowUpInput): Promise<void> {
+  if (isApiMode()) return remoteCases.addFollowUp(id, input)
   await delay()
   const actor = requirePermission("cases", { what: "Add follow-up action" })
   if (!input.action.trim()) throw new ApiError("VALIDATION", "Enter the follow-up action.", "action")
@@ -273,6 +278,7 @@ export async function addFollowUp(id: string, input: FollowUpInput): Promise<voi
 }
 
 export async function setFollowUpDone(caseId: string, followUpId: string, done: boolean): Promise<void> {
+  if (isApiMode()) return remoteCases.setFollowUpDone(caseId, followUpId, done)
   await delay(160)
   const actor = requirePermission("cases", { what: "Update follow-up" })
   mutateCase(caseId, (db, c, animal) => {
@@ -295,6 +301,7 @@ export async function setFollowUpDone(caseId: string, followUpId: string, done: 
 }
 
 export async function addCaseNote(caseId: string, text: string): Promise<void> {
+  if (isApiMode()) notInApi("Case notes")
   await delay()
   const db = getDb()
   const actor = currentUser(db)
@@ -325,6 +332,7 @@ const TRANSITIONS: Record<CaseStatus, CaseStatus[]> = {
 }
 
 export async function setCaseStatus(caseId: string, status: Exclude<CaseStatus, "closed">): Promise<void> {
+  if (isApiMode()) notInApi("Changing the case status")
   await delay()
   const actor = requirePermission("cases", { what: "Change case status" })
   mutateCase(caseId, (db, c, animal) => {
@@ -361,6 +369,7 @@ export async function setCaseStatus(caseId: string, status: Exclude<CaseStatus, 
 }
 
 export async function closeCase(caseId: string, reason: CloseReason, note: string): Promise<void> {
+  if (isApiMode()) return remoteCases.closeCase(caseId, reason, note)
   await delay()
   const actor = requirePermission("cases", { what: "Close case" })
   if (!note.trim()) throw new ApiError("VALIDATION", "Add a closing note.", "note")

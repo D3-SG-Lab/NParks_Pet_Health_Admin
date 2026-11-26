@@ -4,7 +4,7 @@ Next.js admin and officer workbench for the NParks / AVS **AQC Animal Health** P
 
 The app runs in one of two modes:
 
-- **API mode** (`NEXT_PUBLIC_API_BASE_URL` set): every screen with a matching endpoint in the NParksPetHealth API (`../docs/NParksPetHealth_API.postman_collection.json`) reads and writes the real API. Screens without an endpoint (cases, review queue, audit, dashboard, templates, taxonomy, glossary, rules, medication schedules) keep the demo data and say so with a "Demo data · no API yet" banner. See [`docs/API_MAPPING.md`](docs/API_MAPPING.md).
+- **API mode** (`NEXT_PUBLIC_API_BASE_URL` set): every screen with a matching endpoint in the NParksPetHealth API (`../docs/NParksPetHealth_API.postman_collection.json`, 57 requests) reads and writes the real API — including Today, cases (list, detail, assign, follow-ups, close), the review queue with AI results and routing, and the animal timeline and AI summary. Screens without an endpoint (audit, medication schedules/log, templates, taxonomy, glossary, notification rules) keep the demo data and say so with a "Demo data · no API yet" banner. See [`docs/API_MAPPING.md`](docs/API_MAPPING.md) §8.
 - **Demo mode** (variable empty): the whole app runs in the browser on the mock service layer, seeded from the backlog and design references and persisted in `localStorage`.
 
 ## Requirements
@@ -28,7 +28,7 @@ Set `NEXT_PUBLIC_API_BASE_URL` (an `https://` origin, without `/api/v1`) in `.en
 - The browser calls `/backend/api/v1/*` on the app's own origin; `next.config.ts` forwards it to the API, because the API sends no CORS headers.
 - **Sign-in**: for now the login form issues a token from `POST /auth/dev-token` (account type, AQC staff role, user id); turn it off with `NEXT_PUBLIC_ENABLE_DEV_LOGIN=false`. Dev-token sessions open every screen, including audit log, users & roles and master data, whatever role was picked (the API grants dev tokens every permission); set `NEXT_PUBLIC_DEV_FULL_ACCESS=false` to apply normal role permissions. OIDC (`GET /auth/authorize` → identity provider → `/auth/callback` → `POST /auth/callback`) shows with `NEXT_PUBLIC_ENABLE_OIDC_LOGIN=true`; register `<app origin>/auth/callback` with the IdP.
 - Tokens are kept in `sessionStorage`; every request carries `Authorization: Bearer …`; a 401 triggers one `POST /auth/refresh`, and if that fails the user is signed out. The API has no profile endpoint, so the user's role comes from the token (`user_type`, `role`).
-- NParks admins see Users & roles and Master data from the API; AQC staff see animals, inspections, observations and medication. Admin tokens get 403 on animal endpoints.
+- NParks admins see Users & roles and Settings (species, kennels) from the API; AQC staff see animals, inspections, observations and medication. Admin tokens get 403 on animal endpoints.
 - No backend handy? `npm run mock:api` starts a contract mock on `http://localhost:7999` that implements exactly the collection's endpoints (in-memory data, fake IdP for OIDC, fake media storage). Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:7999`.
 
 ### Demo mode
@@ -71,16 +71,16 @@ src/
 ├── app/                      # Next.js App Router (thin pages, metadata)
 │   ├── login/                # Mock OIDC sign-in (Officer / Contractor IdP)
 │   └── (dashboard)/          # Authenticated workbench (AppShell)
-│       ├── operations/  animals/  cases/  review/
+│       ├── operations/ (Today)  animals/ (+ new, [id], [id]/release)  cases/ (+ [id])  review/
 │       ├── inspections/ medication/
-│       └── audit/  users/  master-data/
+│       └── audit/  users/  settings/ (hub + kennels, species, templates, taxonomy, glossary, notifications)
 ├── features/<module>/        # Screen components per module (client components)
 ├── components/
 │   ├── ui/                   # shadcn/ui primitives (restyled to the design tokens)
 │   ├── common/               # Design-system parts: chips, KPI cards, filters, AI card, evidence viewer, states
 │   ├── tables/               # Table primitives, sorting, pagination, table states
 │   ├── forms/                # Field wrapper, date and date-time pickers
-│   └── layout/               # Sidebar (full / rail / drawer), top bar, app shell, permission guard
+│   └── layout/               # Floating sidebar (full / rail / drawer) with user card, app shell, permission guard
 ├── services/                 # Service layer: one function per screen operation (mock or API)
 │   ├── api/                  # Axios instance + interceptors, endpoints, typed client, DTO types, errors, tokens
 │   └── remote/               # API-mode implementations + DTO ↔ domain mappers

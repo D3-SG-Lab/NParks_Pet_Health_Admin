@@ -5,7 +5,12 @@ import Link from "next/link"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { Camera, CircleCheck, Film, ImageIcon, Loader2, Paperclip, Sparkles, TriangleAlert, X } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { CircleCheck, Loader2, Play, Plus, Sparkles, TriangleAlert, X } from "lucide-react"
+
+import { AnimalAvatar } from "@/components/common/avatars"
+import { KennelCode } from "@/components/common/status-chip"
+import { getAnimal } from "@/services/animals"
 
 import { Field, FormError } from "@/components/forms/field"
 import { Button } from "@/components/ui/button"
@@ -50,7 +55,7 @@ interface NewObservationDialogProps {
 export function NewObservationDialog({ open, onOpenChange, defaultAnimalId = null }: NewObservationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto rounded-2xl p-0 sm:max-w-[600px]">
+      <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-[600px] sm:p-0">
         {open ? (
           <ObservationFlow key={defaultAnimalId ?? "none"} defaultAnimalId={defaultAnimalId} onClose={() => onOpenChange(false)} />
         ) : null}
@@ -68,6 +73,8 @@ function ObservationFlow({ defaultAnimalId, onClose }: { defaultAnimalId: string
 
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { animalId: defaultAnimalId, text: "" } })
   const animalId = useWatch({ control: form.control, name: "animalId" })
+  const [picking, setPicking] = useState(false)
+  const selected = useQuery({ queryKey: ["animal", animalId], queryFn: () => getAnimal(animalId as string), enabled: Boolean(animalId) })
 
   const create = useServiceMutation(
     (v: FormValues) =>
@@ -104,7 +111,7 @@ function ObservationFlow({ defaultAnimalId, onClose }: { defaultAnimalId: string
   if (result) {
     const o = result.observation
     const header = (
-      <DialogHeader className="border-b border-border px-6 pt-6 pb-4 text-left">
+      <DialogHeader className="px-7 pt-7 pb-2 text-left">
         <DialogTitle className="text-lg">Observation {o.id}</DialogTitle>
         <DialogDescription>“{o.text}”</DialogDescription>
       </DialogHeader>
@@ -187,25 +194,49 @@ function ObservationFlow({ defaultAnimalId, onClose }: { defaultAnimalId: string
       })}
       noValidate
     >
-      <DialogHeader className="border-b border-border px-6 pt-6 pb-4 text-left">
-        <DialogTitle className="text-lg">New health observation</DialogTitle>
-        <DialogDescription>Describe what you saw. AI suggests the animal and routing; an officer confirms.</DialogDescription>
+      <DialogHeader className="px-7 pt-7 pb-2 text-left">
+        <DialogTitle>Add observation</DialogTitle>
+        <DialogDescription className="sr-only">
+          Describe what you saw. The AI suggests the animal and a case; an officer confirms.
+        </DialogDescription>
       </DialogHeader>
-      <div className="space-y-5 px-6 py-5">
-        <Field label="Animal" hint={animalId ? undefined : "Optional — leave empty to let the AI match the animal from your description."}>
-          <AnimalPicker value={animalId} onChange={(id) => form.setValue("animalId", id)} />
-        </Field>
-        <Field label="What did you see?" htmlFor="obs-text" required error={form.formState.errors.text?.message}>
+      <div className="space-y-5 px-7 py-4">
+        {animalId && !picking ? (
+          <div className="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3">
+            {selected.data ? (
+              <>
+                <AnimalAvatar name={selected.data.row.animal.name} className="bg-card" size="sm" />
+                <span className="text-[15px] font-semibold">{selected.data.row.animal.name}</span>
+                <KennelCode code={selected.data.row.animal.kennelCode} className="bg-card" />
+              </>
+            ) : (
+              <span className="text-[15px] text-muted-foreground">Loading animal…</span>
+            )}
+            <button type="button" onClick={() => setPicking(true)} className="ml-auto text-sm font-semibold text-link hover:underline">
+              Change
+            </button>
+          </div>
+        ) : (
+          <Field label="Animal" hint="Optional — leave empty and the AI matches the animal from your description.">
+            <AnimalPicker
+              value={animalId}
+              onChange={(id) => {
+                form.setValue("animalId", id)
+                if (id) setPicking(false)
+              }}
+            />
+          </Field>
+        )}
+        <Field label="What did you see?" htmlFor="obs-text" error={form.formState.errors.text?.message}>
           <Textarea
             id="obs-text"
-            rows={4}
-            placeholder="e.g. KC2-2 Yang Yang soft stool again, ate about half of lunch."
+            rows={3}
+            placeholder="e.g. Soft stool again, ate about half of lunch. Still bright."
             aria-invalid={Boolean(form.formState.errors.text)}
             {...form.register("text")}
           />
         </Field>
         <div className="space-y-2">
-          <p className="text-sm font-semibold">Photos & videos</p>
           <input
             ref={fileRef}
             type="file"
@@ -213,48 +244,47 @@ function ObservationFlow({ defaultAnimalId, onClose }: { defaultAnimalId: string
             multiple
             className="sr-only"
             id="obs-files"
+            aria-label="Add photos or videos"
             onChange={(e) => addFiles(e.target.files)}
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             {attachments.map((a) => (
               <span
                 key={a.id}
-                className="inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-subtle px-2.5 py-1.5 text-xs"
+                title={a.caption}
+                className={`relative inline-flex size-[72px] items-center justify-center rounded-xl ${a.kind === "video" ? "bg-primary text-white" : "bg-muted"}`}
               >
-                {a.kind === "video" ? <Film className="size-3.5" /> : <ImageIcon className="size-3.5" />}
-                <span className="max-w-[180px] truncate">{a.caption}</span>
+                {a.kind === "video" ? <Play className="size-4 fill-current" aria-hidden /> : null}
+                <span className="sr-only">{a.caption}</span>
                 <button
                   type="button"
                   onClick={() => setAttachments((l) => l.filter((x) => x.id !== a.id))}
                   aria-label={`Remove ${a.caption}`}
-                  className="rounded p-0.5 hover:bg-border"
+                  className="absolute -top-1.5 -right-1.5 inline-flex size-5 items-center justify-center rounded-full bg-card text-foreground shadow ring-1 ring-border"
                 >
                   <X className="size-3" />
                 </button>
               </span>
             ))}
-            <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-              <Paperclip /> Attach
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} className="sm:hidden">
-              <Camera /> Camera
-            </Button>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              aria-label="Attach photo or video"
+              className="inline-flex size-[72px] items-center justify-center rounded-xl border border-dashed border-border-strong text-muted-foreground hover:bg-subtle"
+            >
+              <Plus className="size-5" />
+            </button>
           </div>
-          {fileError ? (
-            <p className="text-[13px] text-destructive">{fileError}</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">Images up to 10 MB, videos up to 100 MB. Submission also works with text alone.</p>
-          )}
+          {fileError ? <p className="text-[13px] text-destructive">{fileError}</p> : null}
         </div>
+        <p className="text-sm font-medium text-link">AI will pick out signs and suggest a case.</p>
         <FormError message={error} />
       </div>
-      <div className="flex justify-end gap-2 border-t border-border px-6 py-4">
+      <div className="flex justify-end gap-2.5 px-7 pt-2 pb-7">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit">
-          <Sparkles /> Submit for AI assistance
-        </Button>
+        <Button type="submit">Save observation</Button>
       </div>
     </form>
   )

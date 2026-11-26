@@ -246,3 +246,41 @@ All collection routes now answer on the live API (previous 500s and medication 4
   - **Read-only:** assign, follow-ups, notes, close/reopen, triage and skip are turned off.
 - **Still demo data (no endpoint):** AI triage results, audit log, medication schedules & administration log, templates, taxonomy, glossary, notification rules. Medication "Due today" is live but empty because no animal has a schedule (`scheduleCount: 0`) and the API has no endpoint to create one.
 - **Live data notes:** observations return `source: "observation"` (collection: `"staff"`) and stay `status: "processing"` with no AI result fields; `today.arrivalExam` in medication responses reads `"due"` even when `GET /animals/{id}/exam` returns an exam.
+
+## 8. Redesign + new endpoints (2026-11-26)
+
+The collection (`../docs/NParksPetHealth_API.postman_collection.json`, 2026-11-23) now has **57 requests**. The 47 earlier requests are unchanged (every request/response field re-checked against `src/services/api/types.ts`). Ten requests are new and are all integrated; sections 2–7 above describe the earlier state where cases and the review queue were derived from inspections/observations — that derivation is removed.
+
+### New endpoints → screens
+
+| Endpoint                                             | Client (`api-client.ts`)      | Used by                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /observations/review-queue`                     | `observationsApi.reviewQueue` | Review (`/review`), Today "Needs your review" card, Review nav badge, Needs review KPI                                                                                                                       |
+| `GET /observations/{id}/ai-result` (404 = no result) | `observationsApi.aiResult`    | Review: candidate animal + match %, suggested action/case, rationale, signs, food/stool extraction                                                                                                           |
+| `POST /observations/{id}/route`                      | `observationsApi.route`       | Review "Confirm & next": `timeline-only` / `new-case` (finding + clinicalSystem) / `update-case` / `reopen-case` (caseId)                                                                                    |
+| `GET /cases`                                         | `casesApi.list`               | Cases list + tabs (Open / Needs review / Mine / Closed), Today rows + Open cases KPI + overdue follow-ups, Cases nav badge, animal "Open case" tile, release blockers, case options in Review, assignee list |
+| `GET /cases/{caseNumber}`                            | `casesApi.get`                | Case detail (`/cases/[id]`): finding, status, assignee, follow-ups, events → "Linked observations", AI summary text                                                                                          |
+| `PATCH /cases/{caseNumber}`                          | `casesApi.patch`              | Assign / reassign (`assigneeId` as stringified staff id), Add follow-up (Case detail and Today row), tick follow-up done — `followUps` is sent as the full replacement list (current list read first)        |
+| `POST /cases/{caseNumber}/close`                     | `casesApi.close`              | "Close case…" confirm (Case detail and Release page): `{ reason, note }`                                                                                                                                     |
+| `GET /animals/{id}/timeline`                         | `timelineApi.timeline`        | Animal detail "Health record" (All / Inspections / Observations / Meds). Falls back to the per-source reads if the endpoint fails for a reason other than 403/404                                            |
+| `GET /animals/{id}/summary` (204 = none yet)         | `timelineApi.summary`         | Animal detail "AI summary" with "See N sources" (citations)                                                                                                                                                  |
+| `GET /me/recent-animals`                             | `timelineApi.recentAnimals`   | Today search: "Recently viewed" when the query is empty                                                                                                                                                      |
+
+Mappers: `src/services/remote/cases.ts` (case DTO → `HealthCase`, epoch-ms → local time, follow-up `dueDate` → due end of day, status `open`/`review…`/`closed`), `src/services/remote/triage.ts` (queue/AI result/routing, `timeline-only ↔ timeline` etc.). The signed-in staff member is `staff-<sub>` from the dev/OIDC token.
+
+### Still demo data in API mode (no endpoint)
+
+Audit log; medication schedules (create/edit/stop) and administration log; checklist templates, symptom taxonomy, glossary, notification rules; kennel editing; AQC staff/contractor accounts (only NParks admins have endpoints); animal profile edit / move kennel; case notes; manual case reopen and "mark reviewed" (a closed case can only be reopened by routing an observation with `reopen-case`); review "Skip for now" (session-only re-ordering); notifications inbox. These screens or actions show the "Demo data · no API yet" banner or are hidden in API mode.
+
+### Contract gaps noticed
+
+- No staff directory endpoint: the assignee picker lists assignees seen on `GET /cases` plus the signed-in user.
+- Case follow-ups have no assignee or time of day (date only); the case assignee is shown.
+- Case `evidence` items are not described (always `[]` in the collection); they are read defensively.
+- Release has no fields for collected-by, handover note or health certificate; in API mode the Release page records the date only.
+
+### Verification
+
+- Contract mock (`mock-api/server.mjs`) implements all 10 new routes; `npm run test:e2e:api` → **17/17 passed**, asserting the exact bodies of `PATCH /cases`, `POST /cases/{id}/close`, `POST /observations/{id}/route` (new-case and timeline-only) and the calls to timeline, summary, ai-result and recent-animals.
+- Unit tests `src/services/remote/cases-triage.test.ts` (13) cover the mappers and request bodies.
+- Live dev API (read-only GET probe, 2026-11-26): `/cases` 200 `[]`, `/observations/review-queue` 200 `[]`, `/me/recent-animals` 200, `/animals/{id}/timeline` 200, `/animals/{id}/summary` 204, unknown case/observation 404 with `{ error }`.

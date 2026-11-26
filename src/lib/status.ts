@@ -4,7 +4,7 @@ import type { AnimalHealthStatus, CaseStatus, Role, UserStatus } from "@/types/d
 
 export const ANIMAL_STATUS: Record<AnimalHealthStatus, { label: string; tone: ChipTone; dot: boolean }> = {
   unwell: { label: "Unwell", tone: "abnormal", dot: true },
-  active: { label: "Active", tone: "success", dot: true },
+  active: { label: "Healthy", tone: "success", dot: true },
   monitoring: { label: "Monitoring", tone: "neutral", dot: false },
   awaiting_exam: { label: "Awaiting exam", tone: "info", dot: true },
   released: { label: "Released", tone: "neutral", dot: false },

@@ -4,16 +4,13 @@ import type { QueueItem } from "@/services/observations"
 
 export function reasonChip(item: QueueItem): { label: string; tone: ChipTone; dot: boolean } {
   const o = item.observation
-  // Live observations: the API reports processing state only, never an AI match.
-  if (item.live)
-    return o.aiStatus === "processing"
-      ? { label: "AI processing", tone: "neutral", dot: true }
-      : { label: "No AI result", tone: "warning", dot: false }
-  if (o.aiStatus === "awaiting_confirmation")
+  if (item.aiUnavailable) return { label: "AI offline", tone: "neutral", dot: false }
+  if (item.live && !o.ai) return { label: item.suggestedAnimal ? "Needs review" : "No animal match", tone: "warning", dot: false }
+  if (o.aiStatus === "awaiting_confirmation" && (o.ai?.confidence ?? 0) > 0)
     return { label: `Awaiting confirmation · ${percent(o.ai?.confidence ?? 0)}`, tone: "ai", dot: true }
   switch (o.ai?.reviewReason) {
     case "low_confidence":
-      return { label: `Low confidence · ${percent(o.ai.confidence)}`, tone: "warning", dot: false }
+      return { label: o.ai.confidence > 0 ? `Low confidence · ${percent(o.ai.confidence)}` : "Low confidence", tone: "warning", dot: false }
     case "unavailable":
       return { label: "AI unavailable", tone: "neutral", dot: false }
     default:

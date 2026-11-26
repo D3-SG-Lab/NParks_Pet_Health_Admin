@@ -1,15 +1,22 @@
-import { Suspense } from "react"
-import type { Metadata } from "next"
+import { redirect } from "next/navigation"
 
-import { PanelSkeleton } from "@/components/common/states"
-import { MasterDataScreen } from "@/features/master-data/master-data-screen"
+/** The old tabbed "Master data" screen moved to Settings: one page per reference-data type. */
+const TAB_ROUTE: Record<string, string> = {
+  kennels: "/settings/kennels",
+  species: "/settings/species",
+  templates: "/settings/templates",
+  taxonomy: "/settings/taxonomy",
+  glossary: "/settings/glossary",
+  rules: "/settings/notifications",
+}
 
-export const metadata: Metadata = { title: "Master data" }
-
-export default function MasterDataPage() {
-  return (
-    <Suspense fallback={<PanelSkeleton lines={6} />}>
-      <MasterDataScreen />
-    </Suspense>
-  )
+export default async function MasterDataRedirect({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const { tab, template } = await searchParams
+  const route = (typeof tab === "string" && TAB_ROUTE[tab]) || "/settings"
+  const query = route === "/settings/templates" && typeof template === "string" ? `?template=${encodeURIComponent(template)}` : ""
+  redirect(`${route}${query}`)
 }

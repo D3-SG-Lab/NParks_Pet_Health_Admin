@@ -52,10 +52,10 @@ export function AdministrationLogTab() {
   }
 
   return (
-    <Panel>
-      <div className="grid gap-3 px-5 py-4 sm:grid-cols-2 lg:flex lg:items-end">
+    <Panel className="overflow-hidden">
+      <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:flex lg:items-center">
         <SearchInput
-          className="sm:col-span-2 lg:max-w-sm lg:flex-1"
+          className="sm:col-span-2 lg:w-[300px]"
           value={search}
           onChange={(v) => {
             setSearch(v)
@@ -101,12 +101,12 @@ export function AdministrationLogTab() {
           <Table className="min-w-[820px]">
             <THead>
               <tr>
-                <Th>Given ↓</Th>
-                <Th>Animal</Th>
-                <Th>Item &amp; dose</Th>
-                <Th>Dose time</Th>
-                <Th>Given by</Th>
-                <Th>Remarks</Th>
+                <Th className="text-left">Given ↓</Th>
+                <Th className="text-left">Animal</Th>
+                <Th className="text-left">Item &amp; dose</Th>
+                <Th className="text-left">Dose time</Th>
+                <Th className="text-left">Given by</Th>
+                <Th className="text-left">Remarks</Th>
               </tr>
             </THead>
             <tbody>
@@ -130,7 +130,7 @@ export function AdministrationLogTab() {
               ) : (
                 visible.map((r) => (
                   <Tr key={r.administration.id}>
-                    <Td className="font-mono text-[13px] whitespace-nowrap">{fmtShortDateTime(r.administration.at)}</Td>
+                    <Td className="text-[13px] whitespace-nowrap tabular-nums">{fmtShortDateTime(r.administration.at)}</Td>
                     <Td>
                       <div className="flex items-center gap-3">
                         <AnimalAvatar name={r.animal.name} speciesId={r.animal.speciesId} size="sm" />
@@ -146,7 +146,7 @@ export function AdministrationLogTab() {
                         {r.schedule.dose} · {r.schedule.route}
                       </p>
                     </Td>
-                    <Td className="font-mono">{r.administration.doseTime}</Td>
+                    <Td className="tabular-nums">{r.administration.doseTime}</Td>
                     <Td>{r.byName}</Td>
                     <Td className="max-w-[240px] text-muted-foreground">{r.administration.remarks || "—"}</Td>
                   </Tr>

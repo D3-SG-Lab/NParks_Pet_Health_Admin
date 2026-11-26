@@ -1,12 +1,13 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { Check } from "lucide-react"
 
 import { AnimalAvatar } from "@/components/common/avatars"
-import { Breadcrumbs, PageHeader } from "@/components/common/page-header"
+import { BackLink } from "@/components/common/page-header"
 import { PanelSkeleton, QueryError } from "@/components/common/states"
 import { KennelCode } from "@/components/common/status-chip"
 import { Panel } from "@/components/common/surfaces"
@@ -16,33 +17,31 @@ import { useUser } from "@/hooks/use-session"
 import { cn } from "@/lib/utils"
 import { getAnimal } from "@/services/animals"
 
-import { ArrivalDetailsForm } from "./arrival-details-form"
+import { ArrivalDetailsForm, type ArrivalStep } from "./arrival-details-form"
 import { ArrivalExamForm } from "./arrival-exam-form"
 
-function Stepper({ step }: { step: 1 | 2 }) {
-  const items = ["Arrival details", "Arrival exam"]
+const STEPS = ["Animal", "Kennel", "Confirm"] as const
+
+function Stepper({ step }: { step: number }) {
   return (
     <ol className="flex flex-wrap items-center gap-3" aria-label="Progress">
-      {items.map((label, i) => {
+      {STEPS.map((label, i) => {
         const n = i + 1
         const done = n < step
         const current = n === step
         return (
           <li key={label} className="flex items-center gap-3">
-            {i > 0 ? <span className="h-px w-8 bg-border" aria-hidden /> : null}
-            <span aria-current={current ? "step" : undefined} className="flex items-center gap-2 text-sm">
+            {i > 0 ? <span className="h-px w-8 bg-border-strong sm:w-12" aria-hidden /> : null}
+            <span aria-current={current ? "step" : undefined} className="flex items-center gap-2.5 text-[15px]">
               <span
                 className={cn(
-                  "inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold",
-                  done ? "bg-success text-white" : current ? "bg-primary text-white" : "bg-muted text-muted-foreground"
+                  "inline-flex size-7 items-center justify-center rounded-full text-[13px] font-semibold",
+                  done || current ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/70"
                 )}
               >
-                {done ? <Check className="size-4" /> : n}
+                {done ? <Check className="size-3.5" strokeWidth={3} /> : n}
               </span>
-              <span className={cn(current ? "font-semibold text-foreground" : "text-muted-foreground")}>
-                <span className="sr-only sm:not-sr-only">Step {n} of 2 · </span>
-                {label}
-              </span>
+              <span className={cn(current ? "font-semibold text-foreground" : "text-foreground/70")}>{label}</span>
             </span>
           </li>
         )
@@ -51,7 +50,7 @@ function Stepper({ step }: { step: 1 | 2 }) {
   )
 }
 
-/** New Arrival (FE-007 step 1 + FE-008 step 2). `?animal=<id>` resumes at the exam for an arriving animal. */
+/** New arrival (Animal · Kennel · Confirm), then the arrival exam. `?animal=<id>` resumes at the exam. */
 export function NewArrival() {
   return (
     <RequirePermission permission="arrival" page="New arrival">
@@ -65,56 +64,67 @@ function NewArrivalFlow() {
   const params = useSearchParams()
   const user = useUser()
   const animalId = params.get("animal")
+  const [step, setStep] = useState<ArrivalStep>(1)
   const q = useQuery({ queryKey: ["animal", animalId], queryFn: () => getAnimal(animalId as string), enabled: Boolean(animalId) })
-  const step: 1 | 2 = animalId ? 2 : 1
+
+  if (animalId) {
+    return (
+      <div className="mx-auto max-w-[860px] space-y-6">
+        <BackLink href={`/animals/${animalId}`} label={q.data?.row.animal.name ?? "Animal"} />
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">Arrival · baseline exam</p>
+          <h1 className="sm:text-page-title text-[28px] leading-9 font-bold tracking-[-0.02em]">Arrival exam</h1>
+        </div>
+        <Panel className="p-6 sm:p-8">
+          {q.isPending ? (
+            <PanelSkeleton lines={6} className="p-0" />
+          ) : q.isError ? (
+            <QueryError error={q.error} onRetry={() => q.refetch()} />
+          ) : q.data.row.animal.stayStatus !== "arriving" ? (
+            <div className="space-y-3 py-6 text-center">
+              <p className="font-semibold">The arrival exam for {q.data.row.animal.name} is already complete.</p>
+              <Button asChild>
+                <Link href={`/animals/${q.data.row.animal.id}`}>Open animal</Link>
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="flex items-center gap-3.5 rounded-2xl bg-muted px-4 py-3">
+                <AnimalAvatar name={q.data.row.animal.name} speciesId={q.data.row.animal.speciesId} className="bg-card" />
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 font-semibold">
+                    {q.data.row.animal.name} <KennelCode code={q.data.row.animal.kennelCode} className="bg-card" />
+                  </p>
+                  <p className="text-[13px] text-muted-foreground">
+                    {q.data.row.speciesName} · {q.data.row.animal.origin}
+                  </p>
+                </div>
+              </div>
+              <ArrivalExamForm animal={q.data.row.animal} onCompleted={() => router.push(`/animals/${q.data.row.animal.id}`)} />
+            </div>
+          )}
+        </Panel>
+      </div>
+    )
+  }
 
   return (
-    <div className="mx-auto max-w-[860px] space-y-5">
-      <Breadcrumbs items={[{ label: "Animals", href: "/animals" }, { label: "New arrival" }]} />
-      <PageHeader
-        title="New arrival"
-        description={
-          step === 1
-            ? "Register the animal’s stay, then record the arrival baseline exam."
-            : "Record the baseline exam. Completing it starts active monitoring."
-        }
+    <div className="mx-auto max-w-[860px] space-y-6">
+      <BackLink href="/animals" label="Animals" />
+      <div className="space-y-4">
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">Step {step} of 3</p>
+          <h1 className="sm:text-page-title text-[28px] leading-9 font-bold tracking-[-0.02em]">New arrival</h1>
+        </div>
+        <Stepper step={step} />
+      </div>
+      <ArrivalDetailsForm
+        userId={user.id}
+        step={step}
+        onStep={setStep}
+        onCreated={(a) => router.replace(`/animals/new?animal=${a.id}`)}
+        onCancel={() => router.push("/animals")}
       />
-      <Stepper step={step} />
-      <Panel className="p-5 sm:p-6">
-        {step === 1 ? (
-          <ArrivalDetailsForm
-            userId={user.id}
-            onCreated={(a) => router.replace(`/animals/new?animal=${a.id}`)}
-            onCancel={() => router.push("/animals")}
-          />
-        ) : q.isPending ? (
-          <PanelSkeleton lines={6} className="p-0" />
-        ) : q.isError ? (
-          <QueryError error={q.error} onRetry={() => q.refetch()} />
-        ) : q.data.row.animal.stayStatus !== "arriving" ? (
-          <div className="space-y-3 py-6 text-center">
-            <p className="font-semibold">The arrival exam for {q.data.row.animal.name} is already complete.</p>
-            <Button asChild>
-              <Link href={`/animals/${q.data.row.animal.id}`}>Open animal profile</Link>
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-5">
-            <div className="flex items-center gap-3 rounded-xl bg-subtle px-4 py-3">
-              <AnimalAvatar name={q.data.row.animal.name} speciesId={q.data.row.animal.speciesId} />
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 font-semibold">
-                  {q.data.row.animal.name} <KennelCode code={q.data.row.animal.kennelCode} />
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {q.data.row.speciesName} · {q.data.row.animal.breed || "Breed not recorded"} · {q.data.row.animal.origin}
-                </p>
-              </div>
-            </div>
-            <ArrivalExamForm animal={q.data.row.animal} onCompleted={() => router.push(`/animals/${q.data.row.animal.id}`)} />
-          </div>
-        )}
-      </Panel>
     </div>
   )
 }

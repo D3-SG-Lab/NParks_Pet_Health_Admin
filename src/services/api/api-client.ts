@@ -8,6 +8,17 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "./axios-instance"
 import type {
   AccountStatus,
   AnimalMedicationDayDto,
+  AnimalSummaryDto,
+  AnimalTimelineDto,
+  CaseDetailDto,
+  CaseListItemDto,
+  CloseCaseRequest,
+  ConfirmRoutingRequest,
+  ConfirmRoutingResponse,
+  ObservationAiResultDto,
+  PatchCaseRequest,
+  RecentAnimalDto,
+  ReviewQueueItemDto,
   AnimalStayDto,
   ArrivalDraftDto,
   ArrivalExamDto,
@@ -111,6 +122,24 @@ export const observationsApi = {
   submit: (body: SubmitObservationRequest) => apiPost<ObservationDto>(E.observations.create, body),
   get: (id: number) => apiGet<ObservationDto>(E.observations.detail(id)),
   listForStay: (stayId: number) => apiGet<ObservationDto[]>(E.animals.observations(stayId)),
+  reviewQueue: () => apiGet<ReviewQueueItemDto[]>(E.observations.reviewQueue, undefined, "The review queue"),
+  aiResult: (id: number) => apiGet<ObservationAiResultDto>(E.observations.aiResult(id), undefined, "The AI result"),
+  route: (id: number, body: ConfirmRoutingRequest) =>
+    apiPost<ConfirmRoutingResponse>(E.observations.route(id), body, "Confirming the routing"),
+}
+
+export const casesApi = {
+  list: () => apiGet<CaseListItemDto[]>(E.cases.list, undefined, "The case list"),
+  get: (id: string | number) => apiGet<CaseDetailDto>(E.cases.detail(id), undefined, "The case"),
+  patch: (id: string | number, body: PatchCaseRequest) => apiPatch<CaseDetailDto>(E.cases.detail(id), body, "Updating the case"),
+  close: (id: string | number, body: CloseCaseRequest) => apiPost<CaseDetailDto>(E.cases.close(id), body, "Closing the case"),
+}
+
+export const timelineApi = {
+  timeline: (stayId: number) => apiGet<AnimalTimelineDto>(E.animals.timeline(stayId), undefined, "The health timeline"),
+  /** 204 No Content (no summary yet) resolves to null. */
+  summary: async (stayId: number) => (await apiGet<AnimalSummaryDto | "">(E.animals.summary(stayId), undefined, "The AI summary")) || null,
+  recentAnimals: () => apiGet<RecentAnimalDto[]>(E.me.recentAnimals, undefined, "Recent animals"),
 }
 
 export const medicationApi = {

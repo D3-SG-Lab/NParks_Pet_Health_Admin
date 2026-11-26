@@ -7,8 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
 /**
- * Table primitives matching the workbench tables: uppercase 11px headers,
- * 64px rows, selected row tinted with a 3px teal left bar.
+ * Table primitives: quiet 13px headers, 72px rows separated by hairlines,
+ * full-row hover. Tables sit directly inside a Panel (no nested cards).
  * Wrap in <TableScroll> so wide tables scroll horizontally on small screens.
  */
 export function TableScroll({ children, className }: { children: ReactNode; className?: string }) {
@@ -20,7 +20,7 @@ export function Table({ children, className }: { children: ReactNode; className?
 }
 
 export function THead({ children }: { children: ReactNode }) {
-  return <thead className="border-y border-border bg-subtle">{children}</thead>
+  return <thead className="border-b border-border">{children}</thead>
 }
 
 export function Th({
@@ -36,7 +36,8 @@ export function Th({
     <th
       scope="col"
       className={cn(
-        "h-10 px-4 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase first:pl-5 last:pr-5",
+        "h-12 px-4 text-[13px] font-semibold whitespace-nowrap text-foreground/70 first:pl-7 last:pr-7",
+        align === "left" && "text-left",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -72,8 +73,8 @@ export function SortTh<K extends string>({
       scope="col"
       aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
       className={cn(
-        "h-10 px-4 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase first:pl-5 last:pr-5",
-        align === "right" && "text-right",
+        "h-12 px-4 text-[13px] font-semibold whitespace-nowrap text-foreground/70 first:pl-7 last:pr-7",
+        align === "right" ? "text-right" : "text-left",
         className
       )}
     >
@@ -81,7 +82,7 @@ export function SortTh<K extends string>({
         type="button"
         onClick={() => onSort({ key: sortKey, dir: active && sort.dir === "asc" ? "desc" : "asc" })}
         className={cn(
-          "inline-flex items-center gap-1 uppercase hover:text-foreground focus-visible:underline focus-visible:outline-none",
+          "inline-flex items-center gap-1 hover:text-foreground focus-visible:underline focus-visible:outline-none",
           active && "text-foreground"
         )}
       >
@@ -109,7 +110,7 @@ export function Tr({
       className={cn(
         "border-b border-border transition-colors last:border-b-0",
         onClick && "cursor-pointer hover:bg-subtle",
-        selected && "bg-selected shadow-[inset_3px_0_0_var(--primary)] hover:bg-selected",
+        selected && "bg-selected hover:bg-selected",
         className
       )}
     >
@@ -130,7 +131,7 @@ export function Td({
   return (
     <td
       className={cn(
-        "h-16 px-4 align-middle first:pl-5 last:pr-5",
+        "h-[72px] px-4 align-middle text-[15px] first:pl-7 last:pr-7",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -148,10 +149,10 @@ export function TableSkeletonRows({ rows = 6, cols }: { rows?: number; cols: num
       {Array.from({ length: rows }).map((_, r) => (
         <tr key={r} className="border-b border-border last:border-b-0">
           {Array.from({ length: cols }).map((__, c) => (
-            <td key={c} className="h-16 px-4 first:pl-5 last:pr-5">
+            <td key={c} className="h-[72px] px-4 first:pl-7 last:pr-7">
               {c === 0 ? (
                 <div className="flex items-center gap-3">
-                  <Skeleton className="size-9 rounded-full" />
+                  <Skeleton className="size-10 rounded-[11px]" />
                   <div className="space-y-1.5">
                     <Skeleton className="h-3 w-20" />
                     <Skeleton className="h-2.5 w-14" />
@@ -182,25 +183,13 @@ export function TableMessageRow({ cols, children }: { cols: number; children: Re
 /** Footer bar under a table: "Showing 1–10 of 42" + pagination / actions. */
 export function TableFooter({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3.5 text-sm text-muted-foreground",
-        className
-      )}
-    >
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 px-7 py-5 text-[13px] text-muted-foreground", className)}>
       {children}
     </div>
   )
 }
 
-function pageList(page: number, pages: number): (number | "…")[] {
-  if (pages <= 5) return Array.from({ length: pages }, (_, i) => i + 1)
-  if (page <= 3) return [1, 2, 3, "…", pages]
-  if (page >= pages - 2) return [1, "…", pages - 2, pages - 1, pages]
-  return [1, "…", page, "…", pages]
-}
-
-/** Numbered pagination (‹ 1 2 … 24 ›). */
+/** Previous / next round buttons (‹ ›), as in the design. */
 export function Pagination({
   page,
   pages,
@@ -214,45 +203,16 @@ export function Pagination({
 }) {
   if (pages <= 1) return null
   const btn =
-    "inline-flex size-8 items-center justify-center rounded-lg border text-[13px] font-semibold tabular-nums transition-colors focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none disabled:opacity-40"
+    "inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-card text-foreground transition-colors hover:bg-subtle focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none disabled:opacity-40"
   return (
-    <nav aria-label="Pagination" className={cn("flex items-center gap-1.5", className)}>
-      <button
-        type="button"
-        className={cn(btn, "border-border-strong bg-card text-foreground hover:bg-subtle")}
-        onClick={() => onPage(page - 1)}
-        disabled={page <= 1}
-        aria-label="Previous page"
-      >
+    <nav aria-label="Pagination" className={cn("flex items-center gap-2", className)}>
+      <span className="sr-only">
+        Page {page} of {pages}
+      </span>
+      <button type="button" className={btn} onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label="Previous page">
         <ChevronLeft className="size-4" />
       </button>
-      {pageList(page, pages).map((p, i) =>
-        p === "…" ? (
-          <span key={`e${i}`} className={cn(btn, "border-transparent")}>
-            …
-          </span>
-        ) : (
-          <button
-            key={p}
-            type="button"
-            onClick={() => onPage(p)}
-            aria-current={p === page ? "page" : undefined}
-            className={cn(
-              btn,
-              p === page ? "border-navy bg-navy text-navy-foreground" : "border-border-strong bg-card text-foreground hover:bg-subtle"
-            )}
-          >
-            {p}
-          </button>
-        )
-      )}
-      <button
-        type="button"
-        className={cn(btn, "border-border-strong bg-card text-foreground hover:bg-subtle")}
-        onClick={() => onPage(page + 1)}
-        disabled={page >= pages}
-        aria-label="Next page"
-      >
+      <button type="button" className={btn} onClick={() => onPage(page + 1)} disabled={page >= pages} aria-label="Next page">
         <ChevronRight className="size-4" />
       </button>
     </nav>
@@ -263,5 +223,5 @@ export function rangeLabel(page: number, pageSize: number, total: number, noun =
   if (total === 0) return `No ${noun}`
   const start = (page - 1) * pageSize + 1
   const end = Math.min(total, page * pageSize)
-  return `Showing ${start}–${end} of ${total}`
+  return page === 1 ? `Showing ${end} of ${total}` : `Showing ${start}–${end} of ${total}`
 }

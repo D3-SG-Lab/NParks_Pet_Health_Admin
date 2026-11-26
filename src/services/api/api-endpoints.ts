@@ -35,6 +35,8 @@ export const ENDPOINTS = {
     inspection: (inspectionId: Id) => `/animals/inspections/${inspectionId}`,
     observations: (id: Id) => `/animals/${id}/observations`,
     medication: (id: Id) => `/animals/${id}/medication`,
+    timeline: (id: Id) => `/animals/${id}/timeline`,
+    summary: (id: Id) => `/animals/${id}/summary`,
   },
   reference: {
     kennels: "/kennels",
@@ -47,6 +49,15 @@ export const ENDPOINTS = {
   observations: {
     create: "/observations",
     detail: (id: Id) => `/observations/${id}`,
+    reviewQueue: "/observations/review-queue",
+    aiResult: (id: Id) => `/observations/${id}/ai-result`,
+    route: (id: Id) => `/observations/${id}/route`,
+  },
+  cases: {
+    list: "/cases",
+    /** Case number ("C-2026-0142") or numeric id. */
+    detail: (id: Id) => `/cases/${encodeURIComponent(String(id))}`,
+    close: (id: Id) => `/cases/${encodeURIComponent(String(id))}/close`,
   },
   medication: {
     animals: "/medication/animals",
@@ -57,5 +68,6 @@ export const ENDPOINTS = {
   },
   me: {
     pushToken: "/me/push-token",
+    recentAnimals: "/me/recent-animals",
   },
 } as const

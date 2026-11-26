@@ -30,7 +30,7 @@ function Snapshot({ label, value, tone }: { label: string; value: Record<string,
   )
 }
 
-/** Event detail panel (Audit log p.8). */
+/** Event detail: who, when, entity, before/after values and the hash chain link. */
 export function AuditEventDetail({ event }: { event: AuditEvent }) {
   const href = entityHref(event)
   const rows: { label: string; value: React.ReactNode }[] = [
@@ -40,7 +40,7 @@ export function AuditEventDetail({ event }: { event: AuditEvent }) {
     {
       label: "Entity",
       value: href ? (
-        <Link href={href} className="text-primary underline underline-offset-2 hover:text-primary-hover">
+        <Link href={href} className="text-link underline-offset-2 hover:underline">
           {event.entityLabel}
         </Link>
       ) : (

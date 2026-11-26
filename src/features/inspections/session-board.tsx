@@ -1,121 +1,114 @@
 "use client"
 
-import { Check, Clock3, Stethoscope } from "lucide-react"
-
+import { KennelCode, StatusDot } from "@/components/common/status-chip"
+import { Panel, ProgressBar } from "@/components/common/surfaces"
+import { fmtTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { BoardBlock, BoardTile } from "@/services/inspections"
 
-const LEGEND = [
-  { label: "Done", className: "bg-success" },
-  { label: "Abnormal", className: "bg-abnormal" },
-  { label: "Due", className: "bg-border-strong" },
-  { label: "Overdue", className: "bg-destructive" },
-]
-
-export function BoardLegend() {
-  return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground" aria-label="Legend">
-      {LEGEND.map((l) => (
-        <li key={l.label} className="flex items-center gap-1.5">
-          <span className={cn("size-2.5 rounded-[3px]", l.className)} aria-hidden />
-          {l.label}
-        </li>
-      ))}
-    </ul>
-  )
+/** "08:14 · stool soft" → "Stool soft"; "08:14 · 2 abnormal" → "Abnormal". */
+function findingWord(label: string): string {
+  const text = label.replace(/^\d\d:\d\d · /, "")
+  if (/^\d+ abnormal$/.test(text) || !text) return "Abnormal"
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-function tileClasses(tile: BoardTile): string {
-  if (!tile.animal) return "border-dashed border-border-strong bg-subtle text-center"
-  switch (tile.check?.state) {
-    case "done":
-      return "border-success-border bg-success-tile"
-    case "abnormal":
-      return "border-abnormal-border bg-abnormal-tile"
-    case "overdue":
-      return "border-destructive-border bg-destructive-tile"
-    default:
-      return "border-border bg-card"
-  }
-}
-
-function StatusLine({ tile }: { tile: BoardTile }) {
+function RowStatus({ tile }: { tile: BoardTile }) {
   const state = tile.check?.state
   if (state === "done")
     return (
-      <span className="flex items-center gap-1.5 text-success">
-        <Check className="size-3.5 shrink-0" aria-hidden />
-        {tile.label}
-      </span>
+      <StatusDot tone="success" strong={false} className="font-medium tabular-nums">
+        {tile.check?.at ? fmtTime(tile.check.at) : "Done"}
+      </StatusDot>
     )
-  if (state === "abnormal") return <span className="text-abnormal">{tile.label}</span>
+  if (state === "abnormal")
+    return (
+      <StatusDot tone="abnormal" strong={false} className="min-w-0 font-medium">
+        <span className="truncate">{findingWord(tile.label)}</span>
+      </StatusDot>
+    )
   if (state === "overdue")
     return (
-      <span className="flex items-center gap-1.5 text-destructive">
-        <Clock3 className="size-3.5 shrink-0" aria-hidden />
-        {tile.label}
-      </span>
+      <StatusDot tone="danger" strong={false} className="font-medium">
+        Overdue
+      </StatusDot>
     )
-  if (state === "not_applicable")
+  if (state === "due")
     return (
-      <span className="flex items-center gap-1.5 text-info">
-        <Stethoscope className="size-3.5 shrink-0" aria-hidden />
-        {tile.label}
-      </span>
+      <StatusDot strong={false} className="text-muted-foreground">
+        Due
+      </StatusDot>
     )
-  return <span className="text-muted-foreground">{tile.label}</span>
-}
-
-function Tile({ tile, onOpen }: { tile: BoardTile; onOpen: (tile: BoardTile) => void }) {
-  const base = cn("flex min-h-[100px] flex-col rounded-xl border p-3.5 text-left text-[13px] font-semibold", tileClasses(tile))
-  if (!tile.animal) {
-    return (
-      <div className={cn(base, "items-center justify-center gap-1")}>
-        <span className="font-mono text-[13px] text-muted-foreground">{tile.kennel.code}</span>
-        <span className="text-[15px] text-muted-foreground">Vacant</span>
-        <span className="text-xs font-normal text-muted-foreground">{tile.label === "Vacant" ? "Available" : tile.label}</span>
-      </div>
-    )
-  }
+  // Arrival exam pending, or the API couldn't load this animal's inspections.
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(tile)}
-      aria-label={`${tile.kennel.code} ${tile.animal.name}: ${tile.label}`}
-      className={cn(
-        base,
-        "transition-shadow hover:shadow-[var(--shadow-raised)] focus-visible:ring-3 focus-visible:ring-primary/25 focus-visible:outline-none"
-      )}
-    >
-      <span className="font-mono text-[13px] text-foreground">{tile.kennel.code}</span>
-      <span className="mt-1.5 truncate text-[15px] text-foreground">{tile.animal.name}</span>
-      <span className="mt-auto pt-2 text-[13px]">
-        <StatusLine tile={tile} />
-      </span>
-    </button>
+    <StatusDot strong={false} className="min-w-0 text-muted-foreground">
+      <span className="truncate">{tile.label}</span>
+    </StatusDot>
   )
 }
 
-export function BoardBlockSection({ block, onOpen }: { block: BoardBlock; onOpen: (tile: BoardTile) => void }) {
-  const title = block.block.kind === "kennel" ? `Kennel block ${block.block.code}` : block.block.name
-  const meta = [
-    `${block.done} of ${block.expected} done`,
-    block.vacant ? `${block.vacant} kennel${block.vacant === 1 ? "" : "s"} vacant` : null,
-    block.assignedTo.length ? `assigned ${block.assignedTo.join(", ")}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+const ROW = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2 text-left"
+const kennelPill = "h-7 shrink-0 border border-border-strong bg-card font-medium"
+
+function Row({ tile, onOpen }: { tile: BoardTile; onOpen: (tile: BoardTile) => void }) {
+  if (!tile.animal) {
+    const note = tile.label === "Vacant" ? "Available" : tile.label
+    return (
+      <li className={ROW}>
+        <KennelCode code={tile.kennel.code} className={kennelPill} />
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">Vacant</span>
+        <StatusDot strong={false} className="min-w-0 text-muted-foreground">
+          <span className="truncate">{note}</span>
+        </StatusDot>
+      </li>
+    )
+  }
+  const state = tile.check?.state
   return (
-    <section aria-label={title} className="px-5 py-4">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
-        <p className="text-[13px] text-muted-foreground">{meta}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-        {block.tiles.map((t) => (
-          <Tile key={t.kennel.code} tile={t} onOpen={onOpen} />
-        ))}
-      </div>
-    </section>
+    <li>
+      <button
+        type="button"
+        onClick={() => onOpen(tile)}
+        aria-label={`${tile.kennel.code} ${tile.animal.name}: ${tile.label}`}
+        className={cn(
+          ROW,
+          "transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+          state === "abnormal"
+            ? "bg-abnormal-tile hover:bg-abnormal-soft"
+            : state === "overdue"
+              ? "bg-destructive-soft hover:bg-destructive-soft/70"
+              : "hover:bg-subtle"
+        )}
+      >
+        <KennelCode code={tile.kennel.code} className={kennelPill} />
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">{tile.animal.name}</span>
+        <span className="flex max-w-[55%] min-w-0 justify-end">
+          <RowStatus tile={tile} />
+        </span>
+      </button>
+    </li>
+  )
+}
+
+export function BoardBlockCard({ block, onOpen }: { block: BoardBlock; onOpen: (tile: BoardTile) => void }) {
+  const title = block.block.kind === "kennel" ? block.block.code : block.block.name
+  const meta = [block.assignedTo.length ? block.assignedTo.join(", ") : null, `${block.done}/${block.expected}`].filter(Boolean).join(" · ")
+  return (
+    <Panel className="p-5 sm:p-6" as="div">
+      <section aria-label={block.block.kind === "kennel" ? `Kennel block ${block.block.code}` : block.block.name}>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-section text-foreground">{title}</h2>
+          <p className="truncate text-[13px] text-muted-foreground" title={`${block.done} of ${block.expected} done`}>
+            {meta}
+          </p>
+        </div>
+        <ProgressBar value={block.expected ? block.done / block.expected : 0} className="mt-4 mb-4" />
+        <ul className="-mx-2 space-y-1">
+          {block.tiles.map((t) => (
+            <Row key={t.kennel.code} tile={t} onOpen={onOpen} />
+          ))}
+        </ul>
+      </section>
+    </Panel>
   )
 }

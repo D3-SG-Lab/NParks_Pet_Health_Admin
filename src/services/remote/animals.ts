@@ -8,8 +8,9 @@ import { addDays, fromUtc, nowISO, stayProgress, todayISO } from "@/lib/clock"
 import { ApiError, isApiError } from "@/lib/errors"
 import type { Animal, AnimalHealthStatus, Kennel } from "@/types/domain"
 
-import { animalsApi, examApi, inspectionsApi, medicationApi, observationsApi, referenceApi } from "../api/api-client"
-import type { AnimalStayDto, ArrivalExamDto, ExamDraft, MentationDto, StayStatusDto } from "../api/types"
+import { animalsApi, examApi, inspectionsApi, medicationApi, observationsApi, referenceApi, timelineApi } from "../api/api-client"
+import type { AnimalStayDto, ArrivalExamDto, ExamDraft, MentationDto, StayStatusDto, TimelineEntryDto } from "../api/types"
+import { casesForAnimal } from "./cases"
 import type {
   AnimalDetail,
   AnimalListParams,
@@ -167,10 +168,12 @@ export async function getAnimal(id: string): Promise<AnimalDetail> {
   const stayId = numericId(id, "animal")
   const stay = await animalsApi.get(stayId)
   const today = todayISO()
-  const [examRes, inspRes, medRes] = await Promise.allSettled([
+  const [examRes, inspRes, medRes, summaryRes, casesRes] = await Promise.allSettled([
     loadExam(stayId),
     inspectionsApi.list(stayId),
     isStaying(stay.status) ? medicationApi.day(stayId, today) : Promise.resolve(null),
+    timelineApi.summary(stayId),
+    casesForAnimal(stayId),
   ])
   const notices: string[] = []
   const examOut = examRes.status === "fulfilled" ? examRes.value : { exam: null, failed: true }
@@ -193,16 +196,31 @@ export async function getAnimal(id: string): Promise<AnimalDetail> {
     openCaseId: null,
     releasingSoon: false,
   }
+  const cases = casesRes.status === "fulfilled" ? casesRes.value : []
+  if (casesRes.status === "rejected") notices.push("Cases couldn’t be loaded from the API.")
+  const openCase = cases.find((c) => c.case.status !== "closed")
+  if (openCase) {
+    row.openCaseId = openCase.case.id
+    row.status = "unwell"
+  }
+  const summaryDto = summaryRes.status === "fulfilled" ? summaryRes.value : null
   const exam = examOut.exam ? { ...toExam(examOut.exam), vetName: staffLabel(examOut.exam.vetStaffId) } : null
   return {
     row,
     exam,
-    cases: [],
+    cases: cases
+      .map((c) => ({ ...c.case, assigneeName: c.assigneeName }))
+      .sort((x, y) => Number(x.status === "closed") - Number(y.status === "closed") || y.updatedAt.localeCompare(x.updatedAt)),
     medications,
-    summary: {
-      bullets: [{ text: "AI summaries are not available from the API yet.", citations: [] }],
-      updatedAt: nowISO(),
-    },
+    summary: summaryDto
+      ? {
+          bullets: summaryDto.statements.map((st) => ({
+            text: st.text.replace(/\s*\[\d+\]/g, ""),
+            citations: st.citations.map((c) => citationRef(c.sourceKind, c.sourceId)),
+          })),
+          updatedAt: fromUtc(summaryDto.updatedAt) ?? nowISO(),
+        }
+      : { bullets: [], updatedAt: nowISO() },
     kennel: kennelOf(stay),
     timelineTotal: (inspections?.length ?? 0) + (exam ? 1 : 0),
     closeReasonLabel: {
@@ -215,7 +233,73 @@ export async function getAnimal(id: string): Promise<AnimalDetail> {
   }
 }
 
+/** Timeline entry kinds of `GET /animals/{id}/timeline` → the app's timeline types. */
+function timelineTypeOf(kind: string): TimelineType {
+  const k = kind.toLowerCase()
+  if (k.includes("exam")) return "exam"
+  if (k.includes("inspection")) return "inspection"
+  if (k.includes("observation")) return "observation"
+  if (k.includes("medication") || k.includes("administration") || k.includes("dose")) return "medication"
+  return "case"
+}
+
+/** Citation and timeline refs share one key so the AI summary can point at entries. */
+export const citationRef = (kind: string, id: string | number | null) => `${timelineTypeOf(kind)}-${id ?? ""}`
+
+function toTimelineEntry(e: TimelineEntryDto): TimelineEntry {
+  const type = timelineTypeOf(e.kind)
+  const detail = [e.detail, e.subLabel].filter(Boolean).join(" · ")
+  return {
+    id: `t-${e.kind}-${e.id}`,
+    refId: citationRef(e.kind, e.referenceId ?? e.id),
+    type,
+    at: fromUtc(e.occurredAt) ?? e.occurredAt,
+    title: e.title,
+    titleRef: null,
+    detail,
+    tone:
+      type === "case"
+        ? "case"
+        : type === "observation" || /abnormal/i.test(e.detail ?? "")
+          ? "abnormal"
+          : type === "inspection"
+            ? "success"
+            : "neutral",
+    media: [],
+    href: null,
+  }
+}
+
+/**
+ * `GET /animals/{id}/timeline` (arrival exam, inspections, observations, case
+ * events and doses, newest first). Falls back to reading each source when the
+ * endpoint fails for another reason than "not found".
+ */
 export async function getTimeline(id: string, params: { type?: TimelineType | "all"; period?: TimelinePeriod; limit?: number } = {}) {
+  const stayId = numericId(id, "animal")
+  let dto
+  try {
+    dto = await timelineApi.timeline(stayId)
+  } catch (e) {
+    if (isApiError(e) && (e.status === 404 || e.status === 403)) throw e
+    return aggregatedTimeline(id, params)
+  }
+  const today = todayISO()
+  const from =
+    params.period === "today"
+      ? today
+      : params.period === "7d"
+        ? addDays(today, -6)
+        : params.period === "30d"
+          ? addDays(today, -29)
+          : dto.arrivalDate
+  let list = dto.entries.map(toTimelineEntry).filter((e) => e.at.slice(0, 10) >= from)
+  list.sort((a, b) => b.at.localeCompare(a.at))
+  if (params.type && params.type !== "all") list = list.filter((e) => e.type === params.type)
+  return { entries: list.slice(0, params.limit ?? 7), total: list.length, notices: [] as string[] }
+}
+
+async function aggregatedTimeline(id: string, params: { type?: TimelineType | "all"; period?: TimelinePeriod; limit?: number } = {}) {
   const stayId = numericId(id, "animal")
   const today = todayISO()
   const stay = await animalsApi.get(stayId)

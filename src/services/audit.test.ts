@@ -41,6 +41,17 @@ describe("audit service (BE-006, BE-023)", () => {
     expect(r.events.every((e) => e.userId === null && e.at.startsWith("2026-10-21"))).toBe(true)
   })
 
+  it("searches by case, animal or user name", async () => {
+    signInAs("u-lim-r")
+    const byCase = await queryAudit({ search: "c-0142", pageSize: 500 })
+    expect(byCase.total).toBeGreaterThan(0)
+    const byUser = await queryAudit({ search: "J. Tan", pageSize: 500 })
+    expect(byUser.total).toBeGreaterThan(0)
+    expect(byUser.events.some((e) => e.userName === "J. Tan")).toBe(true)
+    const none = await queryAudit({ search: "zzz-no-match" })
+    expect(none.total).toBe(0)
+  })
+
   it("verifies the hash chain and detects tampering", async () => {
     signInAs("u-lim-r")
     expect((await verifyAuditChain()).ok).toBe(true)

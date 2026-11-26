@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Bell, CheckCheck, Clock3, LogOut, Menu, RotateCcw, UserRound } from "lucide-react"
+import { Bell, CheckCheck, LogOut, RotateCcw, UserRound } from "lucide-react"
 
 import { UserAvatar } from "@/components/common/avatars"
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
@@ -19,29 +19,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ROLE_TITLE } from "@/config/rbac"
-import { useNow } from "@/hooks/use-now"
-import { useUser } from "@/hooks/use-session"
-import { currentSession } from "@/lib/clock"
-import { fmtLongDay, fmtRelative } from "@/lib/format"
+import { useCurrentUser, useUser } from "@/hooks/use-session"
+import { fmtRelative } from "@/lib/format"
 import { useServiceMutation } from "@/lib/query"
 import { cn } from "@/lib/utils"
 import { resetDemoData, signOut } from "@/services/auth"
 import { listMyNotifications, markAllNotificationsRead, markNotificationRead } from "@/services/notifications"
 
-import { GlobalSearch } from "./global-search"
-
-function SessionClock() {
-  const now = useNow()
-  if (!now) return <span className="h-5 w-48 animate-pulse rounded bg-muted" />
-  return (
-    <span className="hidden items-center gap-2 text-sm whitespace-nowrap text-muted-foreground lg:flex">
-      <Clock3 className="size-4" aria-hidden />
-      {fmtLongDay(now)} · {currentSession(now)} session
-    </span>
-  )
-}
-
-function Notifications() {
+export function Notifications({ className }: { className?: string }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const { data } = useQuery({ queryKey: ["notifications"], queryFn: listMyNotifications, refetchInterval: 60_000 })
@@ -53,14 +38,17 @@ function Notifications() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="relative inline-flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-subtle focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none"
+          className={cn(
+            "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-card hover:text-foreground focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+            className
+          )}
           aria-label={`Notifications${unread ? ` (${unread} unread)` : ""}`}
         >
-          <Bell className="size-[18px]" />
-          {unread ? <span className="absolute top-2 right-2.5 size-2 rounded-full bg-abnormal ring-2 ring-card" aria-hidden /> : null}
+          <Bell className="size-[18px]" strokeWidth={1.75} />
+          {unread ? <span className="absolute top-1.5 right-2 size-2 rounded-full bg-destructive ring-2 ring-muted" aria-hidden /> : null}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(92vw,380px)] p-0">
+      <PopoverContent align="start" side="right" className="w-[min(92vw,380px)] rounded-2xl p-0">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <p className="text-sm font-semibold">Notifications</p>
           <Button variant="ghost" size="xs" disabled={!unread} onClick={() => markAll.mutate()}>
@@ -85,7 +73,7 @@ function Notifications() {
                   !n.read && "bg-selected"
                 )}
               >
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-primary")} aria-hidden />
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-link")} aria-hidden />
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-foreground">{n.title}</span>
                   <span className="mt-0.5 line-clamp-2 block text-[13px] text-muted-foreground">{n.body}</span>
@@ -100,7 +88,7 @@ function Notifications() {
   )
 }
 
-function UserMenu() {
+function AccountMenu({ rail, onNavigate }: { rail?: boolean; onNavigate?: () => void }) {
   const user = useUser()
   const router = useRouter()
   const [confirmReset, setConfirmReset] = useState(false)
@@ -118,24 +106,29 @@ function UserMenu() {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex items-center gap-2.5 rounded-full p-0.5 pr-1 text-left focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none sm:rounded-xl sm:pr-2"
-            aria-label="Account menu"
+            className={cn(
+              "flex min-w-0 items-center gap-3 rounded-xl text-left focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+              rail ? "p-0" : "flex-1"
+            )}
+            aria-label={`Account menu · ${user.name}`}
           >
-            <UserAvatar name={user.name} role={user.role} size="md" />
-            <span className="hidden min-w-0 sm:block">
-              <span className="block truncate text-sm font-semibold text-foreground">{user.name}</span>
-              <span className="block truncate text-xs text-muted-foreground">{ROLE_TITLE[user.role]}</span>
-            </span>
+            <UserAvatar name={user.name} role={user.role} size="md" inverse />
+            {rail ? null : (
+              <span className="min-w-0">
+                <span className="block truncate text-[15px] font-semibold text-foreground">{user.name}</span>
+                <span className="block truncate text-[13px] text-muted-foreground">{ROLE_TITLE[user.role]}</span>
+              </span>
+            )}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent align="start" side={rail ? "right" : "top"} className="w-64">
           <DropdownMenuLabel className="font-normal">
             <span className="block text-sm font-semibold">{user.name}</span>
             <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
-            <Link href="/login?switch=1">
+            <Link href="/login?switch=1" onClick={onNavigate}>
               <UserRound /> Switch demo account
             </Link>
           </DropdownMenuItem>
@@ -168,20 +161,24 @@ function UserMenu() {
   )
 }
 
-export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
-  return (
-    <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card/95 px-4 backdrop-blur supports-backdrop-filter:bg-card/85 sm:px-6 lg:px-8">
-      <Button variant="ghost" size="icon" className="md:hidden" onClick={onOpenMenu} aria-label="Open navigation">
-        <Menu className="size-5" />
-      </Button>
-      <div className="min-w-0 flex-1">
-        <GlobalSearch />
-      </div>
-      <div className="flex items-center gap-3 sm:gap-4">
-        <SessionClock />
+/**
+ * Sidebar user card ("JT · J. Tan · AVS Officer"): opens the account menu
+ * (switch account, reset demo data, sign out); the bell lists notifications.
+ */
+export function UserCard({ className, rail, onNavigate }: { className?: string; rail?: boolean; onNavigate?: () => void }) {
+  const { user } = useCurrentUser()
+  if (!user) return null
+  if (rail)
+    return (
+      <div className={cn("flex flex-col items-center gap-2", className)}>
         <Notifications />
-        <UserMenu />
+        <AccountMenu rail />
       </div>
-    </header>
+    )
+  return (
+    <div className={cn("flex items-center gap-2 rounded-2xl bg-muted p-3", className)}>
+      <AccountMenu onNavigate={onNavigate} />
+      <Notifications />
+    </div>
   )
 }

@@ -5,7 +5,9 @@ const OFFICER_ROUTES = [
   "/animals",
   "/animals/a-yangyang",
   "/animals/new",
-  "/cases?id=C-0142",
+  "/animals/a-yangyang/release",
+  "/cases",
+  "/cases/C-0142",
   "/review",
   "/inspections",
   "/medication",
@@ -13,11 +15,14 @@ const OFFICER_ROUTES = [
 const ADMIN_ROUTES = [
   "/audit",
   "/users",
-  "/master-data",
-  "/master-data?tab=templates",
-  "/master-data?tab=taxonomy",
+  "/settings",
+  "/settings/kennels",
+  "/settings/species",
+  "/settings/templates",
+  "/settings/taxonomy",
+  "/settings/glossary",
+  "/settings/notifications",
   "/master-data?tab=glossary",
-  "/master-data?tab=rules",
 ]
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900 },
@@ -33,11 +38,12 @@ async function signIn(page: Page, account = "S. Wong") {
   await page.waitForURL(/\/operations/)
 }
 
-test("officer can sign in and sees the operations dashboard", async ({ page }) => {
+test("officer can sign in and sees Today", async ({ page }) => {
   await page.goto("/login")
   await page.getByRole("button", { name: /Continue with Officer IdP/ }).click()
   await page.waitForURL(/\/operations/)
-  await expect(page.getByRole("heading", { name: "Operations dashboard" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Unwell animals" })).toBeVisible()
   await expect(page.getByText("Yang Yang").first()).toBeVisible()
 })
 
@@ -45,7 +51,7 @@ test("officer sees the admin section but is denied the admin pages", async ({ pa
   await signIn(page, "J. Tan")
   const admin = page.getByRole("navigation", { name: "Admin" }).first()
   await expect(admin.getByRole("link", { name: /Users & roles/ })).toBeVisible()
-  await admin.getByRole("link", { name: /Master data/ }).click()
+  await admin.getByRole("link", { name: /Settings/ }).click()
   await expect(page.getByText(/don’t have access to administration/)).toBeVisible()
 })
 

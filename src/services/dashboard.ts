@@ -10,7 +10,9 @@ import { activeCases, animalAiSummary, caseNextAction, checkInfo, speciesName, t
 import { isApiMode } from "./api/config"
 import { countStaying } from "./remote/animals"
 import { getLiveDashboard } from "./remote/dashboard"
-import { liveCaseCounts } from "./remote/health"
+import { caseCounts, listCaseAssignees } from "./remote/cases"
+import { listReviewQueue as liveReviewQueue } from "./remote/triage"
+import { addFollowUp } from "./cases"
 
 /** "abnormal" = an abnormal finding in today's inspections (API mode list). */
 export type UnwellStatus = "needs_review" | "abnormal" | "open" | "monitoring"
@@ -37,11 +39,18 @@ export interface DashboardData {
   counts: {
     activeAnimals: number
     arrivalsToday: number
+    /** Arrivals of the animals in care, per day for the last 7 days (oldest first). */
+    arrivalsByDay: number[]
     blocks: string
     checksDue: number
     checksDueAM: number
     checksDuePM: number
     checksDoneRatio: number
+    /** Current session (AM/PM): checks done, expected and overdue. */
+    session: "AM" | "PM"
+    sessionDone: number
+    sessionTotal: number
+    sessionOverdue: number
     openCases: number
     casesUpdatedToday: number
     followUpsOverdue: number
@@ -51,9 +60,8 @@ export interface DashboardData {
   filterCounts: Record<UnwellFilter, number>
   updatedAt: string
   /**
-   * API mode: every count and the animal list come from the API
-   * (`GET /animals?status=active-monitoring` + inspections + observations);
-   * Open cases and Needs review are the cases and queue derived in `remote/health.ts`.
+   * API mode: every count and row come from the API: animals and inspections,
+   * `GET /cases` and `GET /observations/review-queue`.
    */
   liveCounts?: boolean
   notices?: string[]
@@ -83,6 +91,7 @@ export async function getDashboard(): Promise<DashboardData> {
   const pmDue = outstanding("PM")
   const totalChecks = inspectable.length * 2
   const doneChecks = totalChecks - amDue - pmDue
+  const sessionStates = inspectable.map((a) => checkInfo(db, a, today, session).state).filter((st) => st !== "not_applicable")
 
   const visibleCases = db.cases.filter((c) => animals.some((a) => a.id === c.animalId))
   const open = visibleCases.filter((c) => c.status !== "closed")
@@ -96,7 +105,25 @@ export async function getDashboard(): Promise<DashboardData> {
       (x, y) => Number(y.status === "needs_review") - Number(x.status === "needs_review") || y.updatedAt.localeCompare(x.updatedAt)
     )
     const c: HealthCase | undefined = cases[0]
-    if (!c && !a.monitoringFlag) continue
+    if (!c && !a.monitoringFlag) {
+      const check = a.stayStatus === "active" ? checkInfo(db, a, today, session) : null
+      if (check?.state === "overdue")
+        rows.push({
+          animal: clone(a),
+          speciesName: speciesName(db, a.speciesId),
+          status: "monitoring",
+          caseId: null,
+          aiSummary: `${session} inspection overdue`,
+          assigneeId: null,
+          assigneeName: "",
+          nextAction: { label: `Complete ${session} check`, tone: "danger", dueAt: null },
+          updatedAt: nowISO(),
+          stay: { day: 0, total: 0 },
+          summary: { bullets: [], updatedAt: nowISO() },
+          filters: [],
+        })
+      continue
+    }
     const summary: AiSummary = animalAiSummary(db, a.id)
     const stay = {
       day: Math.max(1, Math.round((parseLocal(today).getTime() - parseLocal(a.arrivalDate).getTime()) / 86_400_000) + 1),
@@ -167,22 +194,38 @@ export async function getDashboard(): Promise<DashboardData> {
     counts: {
       activeAnimals: animals.length,
       arrivalsToday: animals.filter((a) => a.arrivalDate === today).length,
+      arrivalsByDay: arrivalsByDay(
+        animals.map((a) => a.arrivalDate),
+        today
+      ),
       blocks: blocks.length > 1 ? `${blocks[0]}–${blocks.at(-1)}` : (blocks[0] ?? "—"),
       checksDue: amDue + pmDue,
       checksDueAM: amDue,
       checksDuePM: pmDue,
       checksDoneRatio: totalChecks ? doneChecks / totalChecks : 0,
+      session,
+      sessionDone: sessionStates.filter((st) => st === "done" || st === "abnormal").length,
+      sessionTotal: sessionStates.length,
+      sessionOverdue: sessionStates.filter((st) => st === "overdue").length,
       openCases: open.length,
       casesUpdatedToday: open.filter((c) => c.updatedAt.startsWith(today)).length,
       followUpsOverdue,
       needsReview,
-      ...(live ? { ...live.counts, followUpsOverdue: 0 } : {}),
+      ...(live ? live.counts : {}),
     },
     rows,
     filterCounts,
     updatedAt: nowISO(),
     ...(live ? { liveCounts: true, notices: live.notices } : {}),
   }
+}
+
+/** Count of arrival dates per day for the 7 days ending today. */
+export function arrivalsByDay(dates: string[], today: string): number[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 6)
+    return dates.filter((d) => d === day).length
+  })
 }
 
 function dashboardSummary(c: HealthCase, s: AiSummary): string {
@@ -203,7 +246,17 @@ export interface AssignFollowUpInput {
  * animal's active case, or — for monitored animals without a case — sets the
  * animal's monitoring follow-up. Assignee is notified; change is audited.
  */
-export async function assignFollowUp(animalId: string, input: AssignFollowUpInput): Promise<{ caseId: string | null }> {
+export async function assignFollowUp(
+  animalId: string,
+  input: AssignFollowUpInput,
+  caseId?: string | null
+): Promise<{ caseId: string | null }> {
+  // API mode: follow-ups live on cases (`PATCH /cases/{id}`); animals without a case have no endpoint.
+  if (isApiMode()) {
+    if (!caseId) throw new ApiError("CONFLICT", "Follow-ups can only be added to an open case for this animal.")
+    await addFollowUp(caseId, input)
+    return { caseId }
+  }
   await delay()
   const actor = requirePermission("cases", { what: "Assign follow-up" })
   if (!input.action.trim()) throw new ApiError("VALIDATION", "Enter the action.", "action")
@@ -290,6 +343,7 @@ export async function clearMonitoring(animalId: string): Promise<void> {
 
 /** Users who can be assigned follow-ups (officer-IdP clinical roles + contractors in scope). */
 export async function listAssignees(animalId?: string): Promise<{ id: string; name: string; role: string }[]> {
+  if (isApiMode()) return listCaseAssignees(currentUser().name)
   await delay(60)
   const db = getDb()
   const animal = animalId ? db.animals.find((a) => a.id === animalId) : undefined
@@ -306,14 +360,14 @@ export async function getNavCounts(): Promise<{ animals: number; cases: number; 
   const user = currentUser(db)
   const animals = db.animals.filter((a) => a.stayStatus !== "released" && canSeeAnimal(user, a))
   const ids = new Set(animals.map((a) => a.id))
-  // API mode: the Animals badge counts staying animals from `GET /animals?status=active-monitoring`.
-  // Cases and Review come from the live-derived cases and queue (`remote/health.ts`).
+  // API mode: staying animals, open cases (`GET /cases`) and the review queue (`GET /observations/review-queue`).
   if (isApiMode()) {
-    const [animalCount, live] = await Promise.all([
+    const [animalCount, cases, queue] = await Promise.all([
       countStaying().catch(() => 0),
-      liveCaseCounts().catch(() => ({ openCases: 0, needsReview: 0 })),
+      caseCounts().catch(() => ({ open: 0 })),
+      liveReviewQueue("oldest").catch(() => ({ items: [] })),
     ])
-    return { animals: animalCount, cases: live.openCases, review: live.needsReview }
+    return { animals: animalCount, cases: cases.open, review: queue.items.length }
   }
   return {
     animals: animals.length,

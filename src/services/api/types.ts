@@ -404,3 +404,177 @@ export interface PushTokenRequest {
   token: string
   platform: "android" | "ios"
 }
+
+// ---------------------------------------------------------------------------
+// Observation triage (review queue, AI result, confirm routing)
+// ---------------------------------------------------------------------------
+
+export type ApiRoutingAction = "timeline-only" | "new-case" | "update-case" | "reopen-case"
+export type ApiSeverity = "mild" | "moderate" | "severe" | string
+/** "GI | Respiratory | Skin | Eyes | Ears | General | Musculoskeletal" (Confirm Routing description). */
+export type ClinicalSystem = "GI" | "Respiratory" | "Skin" | "Eyes" | "Ears" | "General" | "Musculoskeletal"
+
+export interface ReviewQueueItemDto {
+  id: number
+  text: string
+  submittedAt: IsoDateTime
+  /** "review" or "awaiting-confirmation". */
+  status: string
+  aiUnavailable: boolean
+  submittedBy: { id: number; name: string }
+  animal: { stayId: number; name: string; species: string; kennelCode: string } | null
+  aiSuggestion: { suggestedAction: ApiRoutingAction | null; severity: ApiSeverity | null; signs: string[] } | null
+}
+
+export interface ObservationAiResultDto {
+  observationId: number
+  matchedStayId: number | null
+  matchConfidence: number | null
+  foodExtracted: string | null
+  stoolExtracted: string | null
+  onsetDate: IsoDate | null
+  severity: ApiSeverity | null
+  suggestedAction: ApiRoutingAction | null
+  suggestedCaseId: number | string | null
+  rationale: string | null
+  signs: { code: string }[]
+}
+
+export interface ConfirmRoutingRequest {
+  action: ApiRoutingAction
+  stayId: number
+  caseId: number | string | null
+  finding: string | null
+  clinicalSystem: ClinicalSystem | null
+  confirmedSigns: string[]
+}
+
+export interface ConfirmRoutingResponse {
+  observation: ObservationDto
+  action: ApiRoutingAction
+  caseId: number | null
+  caseNumber: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Case management
+// ---------------------------------------------------------------------------
+
+export type ApiCaseStatus = "open" | "review" | "needs-review" | "closed" | string
+
+export interface CaseFollowUpDto {
+  /** Absent/null for new items in PATCH. */
+  id: number | null
+  text: string
+  dueDate: IsoDate
+  done: boolean
+}
+
+export interface CaseEventDto {
+  id: number
+  at: number // epoch ms
+  kind: string
+  title: string
+  by: string | null
+  detail: string | null
+  observationId: number | null
+  inspectionId: number | null
+}
+
+export interface HealthCaseDto {
+  /** Case number, e.g. "C-2026-0142". */
+  id: string
+  animalId: number
+  finding: string
+  system: string
+  status: ApiCaseStatus
+  openedAt: number // epoch ms
+  updatedAt: number // epoch ms
+  assigneeId: number | null
+  followUps: CaseFollowUpDto[]
+  events: CaseEventDto[]
+  /** The collection only shows empty arrays; items are read defensively. */
+  evidence: unknown[]
+  closedAt: number | null
+  closeReason: string | null
+  reopenedAt: number | null
+}
+
+export interface CaseAssigneeDto {
+  id: number
+  name: string
+  role: string
+}
+
+export interface CaseListItemDto {
+  healthCase: HealthCaseDto
+  animal: MedicationAnimalDto
+  assignee: CaseAssigneeDto | null
+  overdueFollowUps: number
+}
+
+export interface CaseDetailDto {
+  healthCase: HealthCaseDto
+  animal: MedicationAnimalDto
+  assignee: CaseAssigneeDto | null
+  summary: string | null
+  pendingObservationId: number | null
+}
+
+export interface PatchCaseRequest {
+  /** Stringified staff id, or null to unassign. Omit to leave unchanged. */
+  assigneeId?: string | null
+  /** Full replacement list; null = no change. */
+  followUps?: CaseFollowUpDto[] | null
+}
+
+export interface CloseCaseRequest {
+  reason: string
+  note: string
+}
+
+// ---------------------------------------------------------------------------
+// Animal health timeline, AI summary, recent animals
+// ---------------------------------------------------------------------------
+
+export interface TimelineEntryDto {
+  id: number
+  /** "observation" | "inspection" | "arrival-exam" | case events | medication administrations */
+  kind: string
+  occurredAt: IsoDateTime
+  title: string
+  detail: string | null
+  subLabel: string | null
+  referenceId: number | null
+}
+
+export interface AnimalTimelineDto {
+  stayId: number
+  name: string
+  species: string
+  kennelCode: string
+  status: StayStatusDto
+  arrivalDate: IsoDate
+  entries: TimelineEntryDto[]
+}
+
+export interface SummaryCitationDto {
+  refIndex: number
+  sourceKind: string
+  sourceId: string
+  label: string
+}
+
+export interface AnimalSummaryDto {
+  updatedAt: IsoDateTime
+  statements: { text: string; citations: SummaryCitationDto[] }[]
+}
+
+export interface RecentAnimalDto {
+  stayId: number
+  name: string
+  species: string
+  kennelCode: string
+  status: StayStatusDto
+  viewedAt: IsoDateTime
+}

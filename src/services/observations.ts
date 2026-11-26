@@ -26,7 +26,9 @@ import {
 import { activeCases, speciesName } from "./derive"
 import { isApiMode } from "./api/config"
 import * as remote from "./remote/observations"
-import * as liveHealth from "./remote/health"
+import { invalidateLiveHealth } from "./remote/health"
+import * as triage from "./remote/triage"
+import type { ClinicalSystem } from "./api/types"
 
 export const ROUTING_LABEL: Record<RoutingAction, string> = {
   timeline: "Timeline only",
@@ -129,7 +131,7 @@ export function processObservation(db: Db, obs: Observation): AiResult {
 }
 
 export async function createObservation(input: NewObservationInput): Promise<ObservationResult> {
-  if (isApiMode()) return remote.createObservation(input).finally(liveHealth.invalidateLiveHealth)
+  if (isApiMode()) return remote.createObservation(input).finally(invalidateLiveHealth)
   await delay()
   const db = getDb()
   const actor = requirePermission("record", { what: "Create observation" })
@@ -169,6 +171,10 @@ export interface RoutingDecision {
   caseId: string | null
   signs?: ExtractedSign[]
   note?: string
+  /** API `new-case`: the case finding (defaults to the AI title in demo mode). */
+  finding?: string
+  /** API `new-case`: GI | Respiratory | Skin | Eyes | Ears | General | Musculoskeletal. */
+  clinicalSystem?: ClinicalSystem | null
 }
 
 function formatCaseId(n: number) {
@@ -234,7 +240,7 @@ function applyRouting(db: Db, actor: User, obs: Observation, decision: RoutingDe
       kase = {
         id,
         animalId: animal.id,
-        title: caseTitleFromSigns(signs, obs.text),
+        title: decision.finding?.trim() || caseTitleFromSigns(signs, obs.text),
         status: "open",
         signCodes: signs.map((s) => s.code),
         openedAt: at,
@@ -349,10 +355,25 @@ export interface QueueItem {
   waitingMinutes: number
   candidates: QueueCandidate[]
   suggestedAnimal: Animal | null
-  /** API mode: a live observation; triage has no endpoint, so it is read-only. */
+  /** AI severity ("mild" | "moderate" | "severe"), when the AI produced one. */
+  severity?: string | null
+  /** True when the AI worker was offline for this observation. */
+  aiUnavailable?: boolean
+  /** API mode: the item comes from `GET /observations/review-queue`. */
   live?: boolean
-  /** API mode: the derived case for the observation's animal. */
-  caseId?: string | null
+}
+
+/** What the triage screen needs beyond the queue row (API: `GET /observations/{id}/ai-result`). */
+export interface TriageInfo {
+  candidates: QueueCandidate[]
+  suggestedAction: RoutingAction | null
+  suggestedCaseId: string | null
+  rationale: string
+  signs: string[]
+  severity: string | null
+  /** "Food: half", "Stool: soft" */
+  extracted: string[]
+  hasAiResult: boolean
 }
 
 function animalLite(db: Db, a: Animal): QueueCandidate["animal"] {
@@ -362,7 +383,7 @@ function animalLite(db: Db, a: Animal): QueueCandidate["animal"] {
 export async function listReviewQueue(
   sort: QueueSort = "oldest"
 ): Promise<{ items: QueueItem[]; triagedToday: number; notices?: string[] }> {
-  if (isApiMode()) return liveHealth.listReviewQueue(sort)
+  if (isApiMode()) return triage.listReviewQueue(sort)
   await delay()
   const db = getDb()
   const user = currentUser(db)
@@ -415,8 +436,26 @@ export async function listReviewQueue(
   return { items, triagedToday }
 }
 
+/** AI match, suggestion and signs for one queue item. */
+export async function getTriageInfo(item: QueueItem): Promise<TriageInfo> {
+  if (isApiMode()) return triage.getTriageInfo(item)
+  await delay(60)
+  const ai = item.observation.ai
+  return {
+    candidates: item.candidates,
+    suggestedAction: ai?.suggestedAction ?? null,
+    suggestedCaseId: ai?.suggestedCaseId ?? null,
+    rationale: ai?.rationale ?? "",
+    signs: ai?.signs.map((s) => s.code) ?? [],
+    severity: null,
+    extracted: [],
+    hasAiResult: Boolean(ai),
+  }
+}
+
 /** Case-action options for an animal in the triage panel. */
 export async function caseOptionsForAnimal(animalId: string): Promise<{ open: QueueCaseOption[]; reopenable: QueueCaseOption[] }> {
+  if (isApiMode()) return triage.caseOptionsForAnimal(animalId)
   await delay(80)
   const db = getDb()
   const today = todayISO()
@@ -427,11 +466,25 @@ export async function caseOptionsForAnimal(animalId: string): Promise<{ open: Qu
   return { open, reopenable }
 }
 
-export async function triageObservation(observationId: string, decision: RoutingDecision) {
+export async function triageObservation(observationId: string, decision: RoutingDecision): Promise<{ caseId: string | null }> {
+  if (isApiMode()) {
+    const res = await triage.routeObservation(observationId, {
+      animalId: decision.animalId,
+      action: decision.action,
+      caseId: decision.caseId,
+      finding: decision.finding,
+      clinicalSystem: decision.clinicalSystem,
+      signs: decision.signs?.map((s) => s.code),
+    })
+    invalidateLiveHealth()
+    return res
+  }
   return confirmRouting(observationId, decision)
 }
 
+/** "Skip for now". API mode has no endpoint: the item only moves to the end of this session's queue. */
 export async function skipReviewItem(observationId: string): Promise<void> {
+  if (isApiMode()) return
   await delay(150)
   const actor = requirePermission("triage", { what: "Review queue" })
   write((db) => {
@@ -449,15 +502,11 @@ export async function skipReviewItem(observationId: string): Promise<void> {
 }
 
 /**
- * Search active animals: the observation animal picker and "Or search another
- * animal…" in triage. API mode uses `GET /animals?status=active-monitoring&search=` —
- * except for triage (`local`), because the review queue still runs on demo data.
+ * Search active animals: the observation animal picker and "Not these? Search
+ * another animal" in Review. API mode uses `GET /animals?status=active-monitoring&search=`.
  */
-export async function searchActiveAnimals(
-  query: string,
-  source: "default" | "local" = "default"
-): Promise<{ animal: Animal; speciesName: string }[]> {
-  if (isApiMode() && source === "default") return remote.searchActiveAnimals(query)
+export async function searchActiveAnimals(query: string): Promise<{ animal: Animal; speciesName: string }[]> {
+  if (isApiMode()) return remote.searchActiveAnimals(query)
   await delay(80)
   const db = getDb()
   const user = currentUser(db)

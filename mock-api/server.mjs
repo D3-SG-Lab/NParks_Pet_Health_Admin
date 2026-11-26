@@ -81,7 +81,23 @@ for (const [block, count] of [
 const db = {
   refreshTokens: new Map(),
   oidcStates: new Map(),
-  seq: { admin: 2, vet: 3, species: 3, breed: 2, vaccine: 2, spec: 2, stay: 4, exam: 3, insp: 200, obs: 50, adm: 10, finding: 100 },
+  seq: {
+    admin: 2,
+    vet: 3,
+    species: 3,
+    breed: 2,
+    vaccine: 2,
+    spec: 2,
+    stay: 4,
+    exam: 3,
+    insp: 200,
+    obs: 50,
+    adm: 10,
+    finding: 100,
+    case: 143,
+    fu: 10,
+    ev: 10,
+  },
   admins: [
     {
       id: 1,
@@ -167,6 +183,11 @@ const db = {
   schedules: [],
   administrations: [],
   pushTokens: new Map(),
+  cases: [],
+  /** observationId → AI result (GET /observations/{id}/ai-result). */
+  aiResults: new Map(),
+  /** staff id → [{ stayId, viewedAt }] (GET /me/recent-animals). */
+  recent: new Map(),
 }
 
 function stayRow(id, name, kennelCode, species, sex, country, microchip, dob, arrivalOffset) {
@@ -239,19 +260,90 @@ db.inspections.push({
   recordedBy: 10,
   recordedAt: `${today}T00:05:00Z`,
 })
-// Seeded so Health cases / Review queue (derived from observations) have data.
-db.observations.push({
-  id: 900,
-  stayId: 2,
-  text: "Mochi scratching left ear, head shaking",
-  submittedBy: 10,
-  submittedAt: `${today}T00:20:00Z`,
-  source: "observation",
-  status: "ready",
-  aiUnavailable: false,
-  readyAt: `${today}T00:20:05Z`,
-  media: [],
+// Seeded so the review queue and the case list have data.
+db.observations.push(
+  {
+    id: 900,
+    stayId: 2,
+    text: "Mochi scratching left ear, head shaking",
+    submittedBy: 10,
+    submittedAt: `${today}T00:20:00Z`,
+    source: "observation",
+    status: "review",
+    aiUnavailable: false,
+    readyAt: `${today}T00:20:05Z`,
+    media: [],
+  },
+  {
+    id: 901,
+    stayId: null,
+    text: "Small brown dog in KC2 corner run scratching ear",
+    submittedBy: 10,
+    submittedAt: `${today}T00:40:00Z`,
+    source: "observation",
+    status: "review",
+    aiUnavailable: false,
+    readyAt: `${today}T00:40:05Z`,
+    media: [],
+  }
+)
+db.aiResults.set(900, {
+  observationId: 900,
+  matchedStayId: 2,
+  matchConfidence: 0.62,
+  foodExtracted: null,
+  stoolExtracted: null,
+  onsetDate: today,
+  severity: "mild",
+  suggestedAction: "new-case",
+  suggestedCaseId: null,
+  rationale: "Ear scratching and head shaking suggest an ear problem.",
+  signs: [{ code: "ear-scratching" }, { code: "head-shaking" }],
 })
+const dayMs = 86_400_000
+db.cases.push({
+  id: "C-2026-0142",
+  numericId: 142,
+  animalId: 1,
+  finding: "Soft stool, reduced appetite",
+  system: "GI",
+  status: "open",
+  openedAt: Date.now() - 2 * dayMs,
+  updatedAt: Date.now() - 3_600_000,
+  assigneeId: 5,
+  followUps: [
+    { id: 1, text: "Recheck stool at PM inspection", dueDate: today, done: false },
+    { id: 2, text: "Start probiotic 5 mL twice daily", dueDate: addDays(today, -1), done: true },
+  ],
+  events: [
+    {
+      id: 1,
+      at: Date.now() - 2 * dayMs,
+      kind: "opened",
+      title: "Case opened",
+      by: "Officer John",
+      detail: "Soft stool again, ate about half of lunch",
+      observationId: 50,
+      inspectionId: null,
+    },
+    {
+      id: 2,
+      at: Date.now() - dayMs,
+      kind: "inspection",
+      title: "PM inspection",
+      by: "K. Lee",
+      detail: "Stool soft · Food half",
+      observationId: null,
+      inspectionId: 101,
+    },
+  ],
+  evidence: [],
+  closedAt: null,
+  closeReason: null,
+  reopenedAt: null,
+  summary: "Soft stool for 2 days; appetite at half. Mentation normal throughout.",
+})
+const STAFF_NAMES = { 5: "Officer Jane", 10: "Officer John" }
 db.schedules.push(
   {
     id: 10,
@@ -681,6 +773,92 @@ route("POST", "/api/v1/observations", STAFF, ({ body, claims }) => {
   }, 1200)
   return { status: 201, body: o }
 })
+
+// Observation triage (registered before /observations/:id so the fixed paths win)
+const queueStatuses = ["review", "awaiting-confirmation"]
+route("GET", "/api/v1/observations/review-queue", STAFF, () => ({
+  body: db.observations
+    .filter((o) => queueStatuses.includes(o.status))
+    .sort((a, b) => a.submittedAt.localeCompare(b.submittedAt))
+    .map((o) => {
+      const s = db.stays.find((x) => x.id === o.stayId)
+      const ai = db.aiResults.get(o.id)
+      return {
+        id: o.id,
+        text: o.text,
+        submittedAt: o.submittedAt,
+        status: o.status,
+        aiUnavailable: o.aiUnavailable,
+        submittedBy: { id: o.submittedBy, name: STAFF_NAMES[o.submittedBy] ?? `Staff ${o.submittedBy}` },
+        animal: s ? { stayId: s.id, name: s.name, species: s.species, kennelCode: s.kennelCode } : null,
+        aiSuggestion: ai ? { suggestedAction: ai.suggestedAction, severity: ai.severity, signs: ai.signs.map((x) => x.code) } : null,
+      }
+    }),
+}))
+route("GET", "/api/v1/observations/:id/ai-result", STAFF, ({ params }) => {
+  const ai = db.aiResults.get(Number(params.id))
+  return ai ? { body: ai } : err(404, `No AI result found for observation ${params.id}.`)
+})
+const SYSTEMS = ["GI", "Respiratory", "Skin", "Eyes", "Ears", "General", "Musculoskeletal"]
+route("POST", "/api/v1/observations/:id/route", STAFF, ({ params, body, claims }) => {
+  if (!["officer", "supervisor"].includes(claims.role)) return err(403, "Only officers and supervisors can confirm routing.")
+  const o = db.observations.find((x) => x.id === Number(params.id))
+  if (!o) return err(404, "Observation not found.")
+  if (o.status === "routed") return err(409, "Observation has already been routed.")
+  if (!["timeline-only", "new-case", "update-case", "reopen-case"].includes(body.action)) return err(400, "action is invalid.")
+  const stay = db.stays.find((s) => s.id === Number(body.stayId))
+  if (!stay) return err(404, "Animal stay not found.")
+  let kase = null
+  if (body.action === "new-case") {
+    if (!body.finding) return err(400, "finding is required when action is new-case.")
+    if (!SYSTEMS.includes(body.clinicalSystem)) return err(400, "clinicalSystem is required when action is new-case.")
+    const n = db.seq.case++
+    kase = {
+      id: `C-2026-${String(n).padStart(4, "0")}`,
+      numericId: n,
+      animalId: stay.id,
+      finding: body.finding,
+      system: body.clinicalSystem,
+      status: "open",
+      openedAt: Date.now(),
+      updatedAt: Date.now(),
+      assigneeId: null,
+      followUps: [],
+      events: [],
+      evidence: [],
+      closedAt: null,
+      closeReason: null,
+      reopenedAt: null,
+      summary: null,
+    }
+    db.cases.push(kase)
+  } else if (body.action !== "timeline-only") {
+    if (body.caseId == null) return err(400, `caseId is required when action is ${body.action}.`)
+    kase = findCase(String(body.caseId))
+    if (!kase) return err(404, "Case not found.")
+    if (body.action === "reopen-case") {
+      kase.status = "open"
+      kase.reopenedAt = Date.now()
+      kase.closedAt = null
+    }
+  }
+  if (kase) {
+    kase.events.push({
+      id: db.seq.ev++,
+      at: Date.now(),
+      kind: body.action === "new-case" ? "opened" : body.action,
+      title: body.action === "new-case" ? "Case opened" : "Observation added",
+      by: STAFF_NAMES[claims.sub] ?? `Staff ${claims.sub}`,
+      detail: o.text,
+      observationId: o.id,
+      inspectionId: null,
+    })
+    kase.updatedAt = Date.now()
+  }
+  o.status = "routed"
+  o.stayId = stay.id
+  return { body: { observation: o, action: body.action, caseId: kase?.numericId ?? null, caseNumber: kase?.id ?? null } }
+})
 route("GET", "/api/v1/observations/:id", STAFF, ({ params }) => {
   const o = db.observations.find((x) => x.id === Number(params.id))
   return o ? { body: o } : err(404, `No observation found with id ${params.id}.`)
@@ -689,6 +867,160 @@ route("GET", "/api/v1/animals/:id/observations", STAFF, ({ params }) => {
   if (!db.stays.some((s) => s.id === Number(params.id))) return err(404, "Animal stay not found.")
   return { body: db.observations.filter((o) => o.stayId === Number(params.id)).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)) }
 })
+
+// Case management
+const findCase = (id) => db.cases.find((c) => c.id === id || String(c.numericId) === id)
+const publicCase = (c) => {
+  const out = { ...c }
+  delete out.numericId
+  delete out.summary
+  return out
+}
+const assigneeOf = (c) =>
+  c.assigneeId ? { id: c.assigneeId, name: STAFF_NAMES[c.assigneeId] ?? `Staff ${c.assigneeId}`, role: "officer" } : null
+const caseDetail = (c) => {
+  const stay = db.stays.find((s) => s.id === c.animalId)
+  return {
+    healthCase: publicCase(c),
+    animal: medicationAnimal(stay),
+    assignee: assigneeOf(c),
+    summary: c.summary,
+    pendingObservationId: null,
+  }
+}
+const canManageCases = (claims) => ["officer", "supervisor"].includes(claims.role)
+route("GET", "/api/v1/cases", STAFF, () => ({
+  body: db.cases
+    .slice()
+    .sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed") || b.updatedAt - a.updatedAt)
+    .map((c) => ({
+      healthCase: publicCase(c),
+      animal: medicationAnimal(db.stays.find((s) => s.id === c.animalId)),
+      assignee: assigneeOf(c),
+      overdueFollowUps: c.followUps.filter((f) => !f.done && f.dueDate < today).length,
+    })),
+}))
+route("GET", "/api/v1/cases/:id", STAFF, ({ params }) => {
+  const c = findCase(params.id)
+  return c ? { body: caseDetail(c) } : err(404, "Case not found.")
+})
+route("PATCH", "/api/v1/cases/:id", STAFF, ({ params, body, claims }) => {
+  if (!canManageCases(claims)) return err(403, "Only officers and supervisors can update cases.")
+  const c = findCase(params.id)
+  if (!c) return err(404, "Case not found.")
+  if (body.assigneeId !== undefined) {
+    if (body.assigneeId !== null && !/^\d+$/.test(String(body.assigneeId))) return err(400, "assigneeId must be a staff id.")
+    c.assigneeId = body.assigneeId === null ? null : Number(body.assigneeId)
+  }
+  if (body.followUps != null) {
+    if (!Array.isArray(body.followUps) || body.followUps.some((f) => !f.text || !f.dueDate))
+      return err(400, "Each follow-up needs text and dueDate.")
+    c.followUps = body.followUps.map((f) => ({ id: f.id ?? db.seq.fu++, text: f.text, dueDate: f.dueDate, done: Boolean(f.done) }))
+  }
+  c.updatedAt = Date.now()
+  return { body: caseDetail(c) }
+})
+route("POST", "/api/v1/cases/:id/close", STAFF, ({ params, body, claims }) => {
+  if (!canManageCases(claims)) return err(403, "Only officers and supervisors can close cases.")
+  const c = findCase(params.id)
+  if (!c) return err(404, "Case not found.")
+  if (!body.reason) return err(400, "reason is required.")
+  if (c.status === "closed") return err(409, "Case is already closed.")
+  c.status = "closed"
+  c.closedAt = Date.now()
+  c.closeReason = body.reason
+  c.updatedAt = c.closedAt
+  c.events.push({
+    id: db.seq.ev++,
+    at: c.closedAt,
+    kind: "closed",
+    title: "Case closed",
+    by: STAFF_NAMES[claims.sub] ?? `Staff ${claims.sub}`,
+    detail: body.note ?? null,
+    observationId: null,
+    inspectionId: null,
+  })
+  return { body: caseDetail(c) }
+})
+
+// Animal health timeline, AI summary, recent animals
+route("GET", "/api/v1/animals/:id/timeline", STAFF, ({ params, claims }) => {
+  const s = db.stays.find((x) => x.id === Number(params.id))
+  if (!s) return err(404, "Animal stay not found.")
+  const list = (db.recent.get(claims.sub) ?? []).filter((r) => r.stayId !== s.id)
+  db.recent.set(claims.sub, [{ stayId: s.id, viewedAt: utcNow() }, ...list].slice(0, 3))
+  const entries = [
+    ...db.observations
+      .filter((o) => o.stayId === s.id)
+      .map((o) => ({
+        id: o.id,
+        kind: "observation",
+        occurredAt: o.submittedAt,
+        title: "Observation submitted",
+        detail: o.text,
+        subLabel: STAFF_NAMES[o.submittedBy] ?? null,
+        referenceId: o.id,
+      })),
+    ...db.inspections
+      .filter((i) => i.stayId === s.id)
+      .map((i) => ({
+        id: i.id,
+        kind: "inspection",
+        occurredAt: i.recordedAt,
+        title: `${i.session} Inspection`,
+        detail: `Mentation: ${i.mentation}. Food: ${i.food}. Stool: ${i.stool}.`,
+        subLabel: null,
+        referenceId: i.id,
+      })),
+    ...db.exams
+      .filter((e) => e.stayId === s.id)
+      .map((e) => ({
+        id: e.id,
+        kind: "arrival-exam",
+        occurredAt: e.examinedAt,
+        title: "Arrival Exam",
+        detail: `Weight: ${e.weightKg} kg. Mentation: ${e.mentation}.`,
+        subLabel: null,
+        referenceId: e.id,
+      })),
+  ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+  return {
+    body: {
+      stayId: s.id,
+      name: s.name,
+      species: s.species,
+      kennelCode: s.kennelCode,
+      status: s.status,
+      arrivalDate: s.arrivalDate,
+      entries,
+    },
+  }
+})
+route("GET", "/api/v1/animals/:id/summary", STAFF, ({ params }) => {
+  const s = db.stays.find((x) => x.id === Number(params.id))
+  if (!s) return err(404, "Animal stay not found.")
+  const exam = db.exams.find((e) => e.stayId === s.id)
+  if (!exam) return { status: 204 }
+  return {
+    body: {
+      updatedAt: utcNow(),
+      statements: [
+        {
+          text: `${s.name} arrived on ${s.arrivalDate} and has been in active monitoring. [1]`,
+          citations: [{ refIndex: 1, sourceKind: "arrival-exam", sourceId: String(exam.id), label: `Arrival Exam ${s.arrivalDate}` }],
+        },
+      ],
+    },
+  }
+})
+route("GET", "/api/v1/me/recent-animals", STAFF, ({ claims }) => ({
+  body: (db.recent.get(claims.sub) ?? [])
+    .map((r) => {
+      const s = db.stays.find((x) => x.id === r.stayId)
+      return s ? { stayId: s.id, name: s.name, species: s.species, kennelCode: s.kennelCode, status: s.status, viewedAt: r.viewedAt } : null
+    })
+    .filter(Boolean),
+}))
 
 // Medication
 route("GET", "/api/v1/medication/animals", STAFF, ({ query }) => {

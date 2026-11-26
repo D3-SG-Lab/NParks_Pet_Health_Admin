@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { ArrowRight, History } from "lucide-react"
+import { ArrowLeft, ArrowRight, History } from "lucide-react"
 
 import { Segmented } from "@/components/common/filters"
 import { DatePicker } from "@/components/forms/date-picker"
@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { addDays, todayISO } from "@/lib/clock"
 import { isApiError } from "@/lib/errors"
-import { fmtMicrochip } from "@/lib/format"
+import { fmtDate, fmtMicrochip } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { useServiceMutation } from "@/lib/query"
 import { availableKennels, createArrival } from "@/services/animals"
 import { isApiMode } from "@/services/api/config"
@@ -101,13 +102,27 @@ function readDraft(key: string): FormInput | null {
   }
 }
 
-/** New Arrival step 1 of 2 (FE-007). Draft is kept if the user leaves the screen. */
+export type ArrivalStep = 1 | 2 | 3
+
+const STEP_FIELDS: Record<1 | 2, (keyof FormInput)[]> = {
+  1: ["name", "microchip", "speciesId", "sex", "dateOfBirth", "origin", "breed"],
+  2: ["kennelCode", "releaseDate", "arrivalDate"],
+}
+
+/**
+ * New arrival: 1 Animal · 2 Kennel · 3 Confirm. The draft is kept if the user
+ * leaves the screen. Registering the stay leads on to the arrival exam.
+ */
 export function ArrivalDetailsForm({
   userId,
+  step,
+  onStep,
   onCreated,
   onCancel,
 }: {
   userId: string
+  step: ArrivalStep
+  onStep: (step: ArrivalStep) => void
   onCreated: (animal: Animal) => void
   onCancel: () => void
 }) {
@@ -160,10 +175,36 @@ export function ArrivalDetailsForm({
   const species = (ref.data?.species ?? []).filter((s) => s.enabled)
   const e = form.formState.errors
 
+  // Errors returned by the service jump back to the step that owns the field.
+  useEffect(() => {
+    const failed = Object.keys(e).find((k) => k !== "root") as keyof FormInput | undefined
+    if (!failed) return
+    if (STEP_FIELDS[1].includes(failed) && step !== 1) onStep(1)
+    else if (STEP_FIELDS[2].includes(failed) && step === 3) onStep(2)
+  }, [e, step, onStep])
+
+  const next = async () => {
+    if (step === 3) return
+    const ok = await form.trigger(STEP_FIELDS[step])
+    if (ok) onStep((step + 1) as ArrivalStep)
+  }
+
+  const speciesName = species.find((x) => x.id === values.speciesId)?.name ?? "—"
+  const countryName = countries.data?.find((c) => c.code === values.origin)?.name ?? values.origin ?? "—"
+  const kennel = kennels.data?.find((k) => k.code === values.kennelCode)
+
   return (
-    <form onSubmit={form.handleSubmit((v) => create.mutate(v))} noValidate className="space-y-6">
-      {restored ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-info-border bg-info-soft px-4 py-3 text-sm text-info">
+    <form
+      onSubmit={(ev) => {
+        ev.preventDefault()
+        if (step === 3) void form.handleSubmit((v) => create.mutate(v))(ev)
+        else void next()
+      }}
+      noValidate
+      className="space-y-6"
+    >
+      {restored && step === 1 ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-info-soft px-4 py-3 text-sm text-info">
           <History className="size-4" aria-hidden />
           <span className="flex-1">Draft restored from your last visit.</span>
           <Button
@@ -182,206 +223,267 @@ export function ArrivalDetailsForm({
         </div>
       ) : null}
 
-      <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Pet name" required htmlFor="ar-name" error={e.name?.message}>
-          <Input id="ar-name" autoComplete="off" aria-invalid={Boolean(e.name)} {...form.register("name")} />
-        </Field>
-        <Field label="Species" required error={e.speciesId?.message}>
-          <Controller
-            control={form.control}
-            name="speciesId"
-            render={({ field }) => (
-              <Select
-                value={field.value}
-                onValueChange={(v) => {
-                  field.onChange(v)
-                  form.setValue("kennelCode", "")
-                  const s = species.find((x) => x.id === v)
-                  if (!API && s && !form.getValues("releaseDate")) form.setValue("releaseDate", addDays(todayISO(), s.defaultStayDays))
-                }}
-              >
-                <SelectTrigger className="w-full" aria-label="Species" aria-invalid={Boolean(e.speciesId)}>
-                  <SelectValue placeholder="Choose species" />
-                </SelectTrigger>
-                <SelectContent>
-                  {species.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                      {s.description ? ` · ${s.description}` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </Field>
-        {API ? null : (
-          <Field label="Breed" htmlFor="ar-breed" error={e.breed?.message}>
-            <Input id="ar-breed" {...form.register("breed")} />
+      <section
+        className={cn("rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] sm:p-8", step !== 1 && "hidden")}
+        aria-label="About the animal"
+      >
+        <h2 className="text-section mb-6">About the animal</h2>
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field label="Name" htmlFor="ar-name" error={e.name?.message}>
+            <Input id="ar-name" autoComplete="off" aria-invalid={Boolean(e.name)} {...form.register("name")} />
           </Field>
-        )}
-        <Field label="Sex" required error={e.sex?.message}>
-          <Controller
-            control={form.control}
-            name="sex"
-            render={({ field }) => (
-              <Segmented
-                ariaLabel="Sex"
-                className="w-full"
-                value={field.value}
-                onChange={field.onChange}
-                options={[
-                  { value: "F", label: "Female" },
-                  { value: "M", label: "Male" },
-                  ...(API ? [{ value: "U" as const, label: "Unknown" }] : []),
-                ]}
-              />
-            )}
-          />
-        </Field>
-        <Field label="Date of birth" required={!API} error={e.dateOfBirth?.message}>
-          <Controller
-            control={form.control}
-            name="dateOfBirth"
-            render={({ field }) => (
-              <DatePicker
-                value={field.value}
-                onChange={field.onChange}
-                max={addDays(todayISO(), -1)}
-                invalid={Boolean(e.dateOfBirth)}
-                ariaLabel="Date of birth"
-              />
-            )}
-          />
-        </Field>
-        <Field label="Country of origin" required error={e.origin?.message}>
-          <Controller
-            control={form.control}
-            name="origin"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger className="w-full" aria-label="Country of origin" aria-invalid={Boolean(e.origin)}>
-                  <SelectValue placeholder="Choose country" />
-                </SelectTrigger>
-                <SelectContent>
-                  {countries.isError ? (
-                    <div className="px-3 py-2 text-sm text-destructive">Couldn’t load countries: {countries.error.message}</div>
-                  ) : (
-                    (countries.data ?? []).map((c) => (
-                      <SelectItem key={c.code} value={c.code}>
-                        {c.name}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </Field>
-        <Field
-          label="Microchip no."
-          required
-          htmlFor="ar-mc"
-          error={e.microchip?.message}
-          hint="15-digit ISO chip — must be unique across active stays."
-        >
-          <Controller
-            control={form.control}
-            name="microchip"
-            render={({ field }) => (
-              <Input
-                id="ar-mc"
-                inputMode="numeric"
-                className="font-mono"
-                placeholder="900 1234 5678 0000"
-                aria-invalid={Boolean(e.microchip)}
-                value={fmtMicrochip(field.value)}
-                onChange={(ev) => field.onChange(ev.target.value.replace(/[^\d]/g, "").slice(0, 15))}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-        </Field>
-        <Field
-          label="Kennel / room"
-          required
-          error={e.kennelCode?.message}
-          hint={
-            !speciesId
-              ? "Pick a species first."
-              : API
-                ? "Active kennels without a staying animal."
-                : "Vacant kennels for this species. Out-of-service kennels are hidden."
-          }
-        >
-          <Controller
-            control={form.control}
-            name="kennelCode"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange} disabled={!speciesId}>
-                <SelectTrigger className="w-full" aria-label="Kennel or room" aria-invalid={Boolean(e.kennelCode)}>
-                  <SelectValue placeholder={kennels.isFetching ? "Loading…" : "Choose kennel"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {kennels.isError ? (
-                    <div className="px-3 py-2 text-sm text-destructive">Couldn’t load kennels: {kennels.error.message}</div>
-                  ) : (kennels.data ?? []).length === 0 ? (
-                    <div className="px-3 py-2 text-sm text-muted-foreground">No vacant kennel takes this species.</div>
-                  ) : (
-                    (kennels.data ?? []).map((k) => (
-                      <SelectItem key={k.code} value={k.code}>
-                        {k.code} · {API ? k.blockCode : k.type}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </Field>
-        {API ? (
-          <Field label="Arrival date" required error={e.arrivalDate?.message}>
+          <Field label="Microchip" htmlFor="ar-mc" error={e.microchip?.message}>
             <Controller
               control={form.control}
-              name="arrivalDate"
+              name="microchip"
               render={({ field }) => (
-                <DatePicker
-                  value={field.value ?? ""}
-                  onChange={field.onChange}
-                  max={todayISO()}
-                  invalid={Boolean(e.arrivalDate)}
-                  ariaLabel="Arrival date"
+                <Input
+                  id="ar-mc"
+                  inputMode="numeric"
+                  className="font-mono"
+                  placeholder="900 1234 5678 0000"
+                  aria-invalid={Boolean(e.microchip)}
+                  value={fmtMicrochip(field.value)}
+                  onChange={(ev) => field.onChange(ev.target.value.replace(/[^\d]/g, "").slice(0, 15))}
+                  onBlur={field.onBlur}
                 />
               )}
             />
           </Field>
-        ) : (
-          <Field label="Release date" required error={e.releaseDate?.message} hint="Defaults to the species’ standard stay.">
+          <Field label="Species" error={e.speciesId?.message} className="md:col-span-2">
             <Controller
               control={form.control}
-              name="releaseDate"
+              name="speciesId"
               render={({ field }) => (
-                <DatePicker
+                <Segmented
+                  ariaLabel="Species"
+                  className="self-start"
                   value={field.value}
-                  onChange={field.onChange}
-                  min={addDays(todayISO(), 1)}
-                  invalid={Boolean(e.releaseDate)}
-                  ariaLabel="Release date"
+                  onChange={(v) => {
+                    field.onChange(v)
+                    form.setValue("kennelCode", "")
+                    const s = species.find((x) => x.id === v)
+                    if (!API && s) form.setValue("releaseDate", addDays(todayISO(), s.defaultStayDays))
+                  }}
+                  options={species.map((s) => ({ value: s.id, label: s.name }))}
                 />
               )}
             />
           </Field>
-        )}
-      </div>
+          <div className="grid gap-5 md:col-span-2 md:grid-cols-3">
+            <Field label="Sex" error={e.sex?.message}>
+              <Controller
+                control={form.control}
+                name="sex"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="w-full" aria-label="Sex" aria-invalid={Boolean(e.sex)}>
+                      <SelectValue placeholder="Choose" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="M">Male</SelectItem>
+                      <SelectItem value="F">Female</SelectItem>
+                      {API ? <SelectItem value="U">Unknown</SelectItem> : null}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+            <Field label="Date of birth" error={e.dateOfBirth?.message}>
+              <Controller
+                control={form.control}
+                name="dateOfBirth"
+                render={({ field }) => (
+                  <DatePicker
+                    value={field.value}
+                    onChange={field.onChange}
+                    max={addDays(todayISO(), -1)}
+                    invalid={Boolean(e.dateOfBirth)}
+                    ariaLabel="Date of birth"
+                  />
+                )}
+              />
+            </Field>
+            <Field label="Arriving from" error={e.origin?.message}>
+              <Controller
+                control={form.control}
+                name="origin"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="w-full" aria-label="Arriving from" aria-invalid={Boolean(e.origin)}>
+                      <SelectValue placeholder="Choose country" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {countries.isError ? (
+                        <div className="px-3 py-2 text-sm text-destructive">Couldn’t load countries: {countries.error.message}</div>
+                      ) : (
+                        (countries.data ?? []).map((c) => (
+                          <SelectItem key={c.code} value={c.code}>
+                            {c.name}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          </div>
+          {API ? null : (
+            <Field label="Breed" htmlFor="ar-breed" error={e.breed?.message} className="md:col-span-2" hint="Optional">
+              <Input id="ar-breed" {...form.register("breed")} />
+            </Field>
+          )}
+        </div>
+      </section>
+
+      <section className={cn("rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] sm:p-8", step !== 2 && "hidden")} aria-label="Kennel">
+        <h2 className="text-section mb-6">Kennel</h2>
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field
+            label="Kennel"
+            error={e.kennelCode?.message}
+            className="md:col-span-2"
+            hint={
+              !speciesId
+                ? "Pick a species first."
+                : API
+                  ? "Active kennels without a staying animal."
+                  : "Free kennels that take this species. Out-of-service kennels are hidden."
+            }
+          >
+            <Controller
+              control={form.control}
+              name="kennelCode"
+              render={({ field }) =>
+                kennels.isError ? (
+                  <p className="text-sm text-destructive">Couldn’t load kennels: {kennels.error.message}</p>
+                ) : kennels.isFetching && !kennels.data ? (
+                  <p className="text-sm text-muted-foreground">Loading kennels…</p>
+                ) : (kennels.data ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{speciesId ? "No free kennel takes this species." : ""}</p>
+                ) : (
+                  <div role="radiogroup" aria-label="Kennel" className="flex flex-wrap gap-2">
+                    {(kennels.data ?? []).map((k) => {
+                      const selected = field.value === k.code
+                      return (
+                        <button
+                          key={k.code}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => field.onChange(k.code)}
+                          className={cn(
+                            "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[15px] font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+                            selected ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-card hover:bg-subtle"
+                          )}
+                        >
+                          {k.code}
+                          <span className={cn("text-[13px] font-medium", selected ? "text-white/70" : "text-muted-foreground")}>
+                            {API ? k.blockCode : k.type}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              }
+            />
+          </Field>
+          {API ? (
+            <Field label="Arrival date" error={e.arrivalDate?.message}>
+              <Controller
+                control={form.control}
+                name="arrivalDate"
+                render={({ field }) => (
+                  <DatePicker
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    max={todayISO()}
+                    invalid={Boolean(e.arrivalDate)}
+                    ariaLabel="Arrival date"
+                  />
+                )}
+              />
+            </Field>
+          ) : (
+            <Field label="Planned release" error={e.releaseDate?.message} hint="Defaults to the species’ standard stay.">
+              <Controller
+                control={form.control}
+                name="releaseDate"
+                render={({ field }) => (
+                  <DatePicker
+                    value={field.value}
+                    onChange={field.onChange}
+                    min={addDays(todayISO(), 1)}
+                    invalid={Boolean(e.releaseDate)}
+                    ariaLabel="Release date"
+                  />
+                )}
+              />
+            </Field>
+          )}
+        </div>
+      </section>
+
+      <section className={cn("rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] sm:p-8", step !== 3 && "hidden")} aria-label="Confirm">
+        <h2 className="text-section mb-6">Confirm</h2>
+        <dl className="grid gap-x-8 gap-y-4 text-[15px] sm:grid-cols-2">
+          {[
+            ["Name", values.name || "—", 1],
+            ["Microchip", values.microchip ? fmtMicrochip(values.microchip) : "—", 1],
+            ["Species", speciesName, 1],
+            ["Sex", values.sex === "M" ? "Male" : values.sex === "F" ? "Female" : "Unknown", 1],
+            ["Date of birth", values.dateOfBirth ? fmtDate(values.dateOfBirth) : "—", 1],
+            ["Arriving from", countryName, 1],
+            ...(API ? [] : [["Breed", values.breed || "—", 1] as const]),
+            ["Kennel", kennel ? `${kennel.code} · ${API ? kennel.blockCode : kennel.type}` : values.kennelCode || "—", 2],
+            API
+              ? ["Arrival date", values.arrivalDate ? fmtDate(values.arrivalDate) : "—", 2]
+              : ["Planned release", values.releaseDate ? fmtDate(values.releaseDate) : "—", 2],
+          ].map(([label, value, s]) => (
+            <div key={String(label)} className="flex items-baseline justify-between gap-3 border-b border-border pb-3">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="flex items-baseline gap-3 text-right font-semibold">
+                <span className={label === "Microchip" ? "font-mono" : undefined}>{value}</span>
+                <button
+                  type="button"
+                  onClick={() => onStep(s as ArrivalStep)}
+                  className="text-[13px] font-semibold text-link hover:underline"
+                >
+                  Edit
+                </button>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-5 text-[13px] text-muted-foreground">After registering, record the arrival exam to start daily monitoring.</p>
+      </section>
 
       <FormError message={e.root?.message} />
 
-      <div className="flex flex-col-reverse gap-2 border-t border-border pt-5 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+      <div className="flex items-center justify-between gap-3">
+        {step === 1 ? (
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={() => onStep((step - 1) as ArrivalStep)}>
+            <ArrowLeft /> Back
+          </Button>
+        )}
         <Button type="submit" loading={create.isPending}>
-          Continue to arrival exam <ArrowRight />
+          {step === 1 ? (
+            <>
+              Continue: kennel <ArrowRight />
+            </>
+          ) : step === 2 ? (
+            <>
+              Continue: confirm <ArrowRight />
+            </>
+          ) : (
+            "Register arrival"
+          )}
         </Button>
       </div>
     </form>

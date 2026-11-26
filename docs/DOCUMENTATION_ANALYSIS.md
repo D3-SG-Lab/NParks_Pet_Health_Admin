@@ -4,38 +4,40 @@ Source documents (workspace `../docs/`, unchanged):
 
 | File                                                                                                                 | Used for                                                                                     |
 | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `Admin_Design.pdf` (17 pages)                                                                                        | UI/UX source of truth for the web workbench: layout, components, colours, typography, states |
+| `Admin_Design.pdf` (25 pages)                                                                                        | UI/UX source of truth for the web workbench: layout, components, colours, typography, states |
 | `Backlogs.xlsx` (sheet `Sheet1`, 64 work items; the other names in the workbook are Excel defined names, not sheets) | Functional requirements, modules, acceptance criteria, business rules                        |
 
-## 1. Design reference — page map
+## 1. Design reference — page map (Admin_Design.pdf, 25 pages, updated 2026-11-25)
 
-| PDF page | Screen                                                                                                                                                                                    | Route in this app                     |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| 1        | Operations dashboard (desktop)                                                                                                                                                            | `/operations`                         |
-| 2        | Animals list                                                                                                                                                                              | `/animals`                            |
-| 3        | Animal profile & health record                                                                                                                                                            | `/animals/[id]`                       |
-| 4        | Health cases (list + detail)                                                                                                                                                              | `/cases?id=…`                         |
-| 5        | Review queue (AI triage)                                                                                                                                                                  | `/review`                             |
-| 6        | Inspections session board                                                                                                                                                                 | `/inspections`                        |
-| 7        | Medication (due today + add schedule)                                                                                                                                                     | `/medication`                         |
-| 8        | Audit log                                                                                                                                                                                 | `/audit`                              |
-| 9        | Users & roles + role permissions                                                                                                                                                          | `/users`                              |
-| 10–15    | Master data: Kennels & rooms, Species, Checklist templates, Symptom taxonomy, AQC glossary, Notification rules                                                                            | `/master-data?tab=…`                  |
-| 16       | Operations — narrow layout (icon rail, card rows)                                                                                                                                         | responsive behaviour of `/operations` |
-| 17       | Overlays, states & access: Add-user drawer (FE-023), Close-case dialog (FE-016), Evidence lightbox (FE-024), Access denied (BE-005), table loading/empty/error (FE-025), toasts & banners | shared components                     |
+| PDF page | Screen                                                                                        | Route                                                                           |
+| -------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1        | Today (greeting, Needs your review, KPIs, Unwell animals)                                     | `/operations`                                                                   |
+| 2        | Animals list                                                                                  | `/animals`                                                                      |
+| 3        | New arrival · step 1 of 3 (Animal → Kennel → Confirm), then arrival exam                      | `/animals/new`, `/animals/new?animal=…`                                         |
+| 4        | Animal detail (tiles, health record, AI summary, stay)                                        | `/animals/[id]`                                                                 |
+| 5        | Release animal (before-release checks, release details)                                       | `/animals/[id]/release`                                                         |
+| 6        | Cases (card grid)                                                                             | `/cases`                                                                        |
+| 7        | Case detail (AI summary, follow-ups, linked observations, assignee, evidence, notes)          | `/cases/[id]` (`/cases?id=` redirects)                                          |
+| 8        | Review · "1 of 3"                                                                             | `/review`                                                                       |
+| 9        | Inspections (AM/PM, block cards)                                                              | `/inspections`                                                                  |
+| 10       | Medication (Today / Schedules / Log)                                                          | `/medication`                                                                   |
+| 11       | Audit log                                                                                     | `/audit`                                                                        |
+| 12       | Users & roles                                                                                 | `/users`                                                                        |
+| 13       | Settings hub                                                                                  | `/settings`                                                                     |
+| 14–19    | Kennels & rooms, Species, Checklist templates, Symptom taxonomy, Glossary, Notification rules | `/settings/kennels` … `/settings/notifications` (`/master-data?tab=` redirects) |
+| 20       | Modals/drawers: Add observation, Add follow-up, Add user, Edit details                        | shared dialogs                                                                  |
+| 21       | Settings create modal / edit drawer / row-menu confirm for each type                          | `src/features/settings/*`                                                       |
+| 22       | Page, record and row "⋯" menus + menu rules                                                   | all "⋯" menus                                                                   |
+| 23       | Assign follow-up, Add schedule (with error), Close case confirm, toasts, empty state          | shared dialogs, `sonner` toaster, `EmptyState`                                  |
+| 24       | Colour, type, components, rules                                                               | `src/app/globals.css`, `src/components/**`                                      |
+| 25       | Sidebar                                                                                       | `src/components/layout/sidebar.tsx`                                             |
 
-Pages 3 and 4 contain red redaction blocks over timeline text; the text layer underneath was extracted and used for the seed data.
+## 2. Design system (page 24)
 
-## 2. Design system (extracted)
-
-- **Typeface**: IBM Plex Sans (UI) and IBM Plex Mono (kennel codes, microchips, times, hashes, codes).
-- **Colours**: sampled from the page images and stored as tokens in `src/app/globals.css`:
-  - sidebar `#0b3d3c` (active `#285453`, indicator `#8fd0c4`)
-  - page `#f5f7f6`, cards `#fff`, borders `#dfe4e2`
-  - primary teal `#0b6e69`, navy for selected chips and pagination `#1f3a4d`
-  - status pairs: success `#13744a`/`#e5f4ed`, warning `#995703`/`#fcf0da`, abnormal `#b33b00`/`#fff1e8`, danger `#a02013`/`#feecea`, info `#1d5a9d`/`#e7effa`, AI lavender `#3d377f`/`#f0f0fc`
-- **Shape**: 16 px radius cards, 8–10 px controls, 40 px controls, 64 px table rows, uppercase 11 px table headers, pill filter chips with counts, rounded status chips with a leading dot.
-- **Layout**: 248 px sidebar (≥ 1280 px), 84 px icon rail (768–1279 px, p.16), drawer navigation on phones; 64 px top bar with search (`/` shortcut), session clock, notifications and user.
+- **Typeface**: Plus Jakarta Sans (`next/font`), IBM Plex Mono for microchips only. Scale: metric 40/700 (`.text-metric`), page title 32/700 (`.text-page-title`), section 18/700 (`.text-section`), body 14 (400/600), captions 12/600.
+- **Colour**: ink `#0F1115` (primary buttons, active nav, selected pills), one accent `#2F6BFF` (links, AI, info), surface `#FFFFFF`, canvas `#F3F4F6`; feedback success / warning / error / info + neutral. Status = dot + word (`StatusDot`); tinted tag pills (`StatusChip`).
+- **Shape**: radius 20 cards with a soft shadow and no border, pill buttons/inputs/tabs, no nested cards. Floating white sidebar card (300 px ≥ 1280 px, icon rail on tablets, drawer on phones); no top bar.
+- **Rules applied**: one ink button per page (other actions in "⋯"); one filter row = pill tabs + pill search; forms open as modal or drawer; no spec text or requirement IDs in the UI; destructive menu items last, red, after a divider, "…" when a confirm follows.
 
 ## 3. Modules (from the backlog)
 

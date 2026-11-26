@@ -1,6 +1,6 @@
 import type { AuditEvent } from "@/types/domain"
 
-/** Renders a before/after snapshot as `key: value` lines (design p.8). */
+/** Renders a before/after snapshot as `key: value` lines. */
 export function snapshotLines(value: Record<string, unknown> | null): string[] {
   if (!value) return []
   return Object.entries(value).map(([k, v]) => `${k}: ${v === undefined ? "null" : JSON.stringify(v)}`)

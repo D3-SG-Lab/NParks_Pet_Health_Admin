@@ -1,32 +1,56 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
-import { ChevronRight } from "lucide-react"
+import { ArrowLeft, ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
 interface PageHeaderProps {
   title: ReactNode
+  /** Meta line above the title ("42 active stays · KC1–KC3"). */
+  eyebrow?: ReactNode
+  /** One-line description under the title (rarely used — prefer the eyebrow). */
   description?: ReactNode
   actions?: ReactNode
-  /** Right-aligned meta chips next to the actions (e.g. "3 to triage"). */
   meta?: ReactNode
+  /** Back pill above the header ("← Animals"). */
+  back?: { href: string; label: string }
   className?: string
 }
 
-/** Page title block: 28px heading, muted one-line description, actions on the right. */
-export function PageHeader({ title, description, actions, meta, className }: PageHeaderProps) {
+/** Pill back link ("← Animals", "← Settings"). */
+export function BackLink({ href, label, className }: { href: string; label: string; className?: string }) {
   return (
-    <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between", className)}>
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[28px] sm:leading-9">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
-      </div>
-      {actions || meta ? (
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:pt-1">
-          {meta}
-          {actions}
+    <Link
+      href={href}
+      className={cn(
+        "no-print inline-flex h-10 items-center gap-1.5 rounded-full border border-border-strong bg-card px-4 text-[15px] font-semibold text-foreground hover:bg-subtle focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+        className
+      )}
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      {label}
+    </Link>
+  )
+}
+
+/** Page header: eyebrow meta line, 32/700 title, actions on the right. */
+export function PageHeader({ title, eyebrow, description, actions, meta, back, className }: PageHeaderProps) {
+  return (
+    <div className={cn("flex flex-col gap-5", className)}>
+      {back ? <BackLink href={back.href} label={back.label} className="self-start" /> : null}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          {eyebrow ? <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">{eyebrow}</p> : null}
+          <h1 className="sm:text-page-title text-[28px] leading-9 font-bold tracking-[-0.02em] text-foreground">{title}</h1>
+          {description ? <p className="mt-1.5 text-sm text-muted-foreground">{description}</p> : null}
         </div>
-      ) : null}
+        {actions || meta ? (
+          <div className="no-print flex flex-wrap items-center gap-2.5 sm:justify-end">
+            {meta}
+            {actions}
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }

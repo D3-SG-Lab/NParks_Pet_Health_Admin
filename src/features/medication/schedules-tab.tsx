@@ -3,13 +3,13 @@
 import Link from "next/link"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Pencil, Plus, Square } from "lucide-react"
+import { Ellipsis, Pencil, Square } from "lucide-react"
 
 import { AnimalAvatar } from "@/components/common/avatars"
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
-import { SearchInput } from "@/components/common/filters"
+import { FilterChips, SearchInput } from "@/components/common/filters"
 import { EmptyState, QueryError } from "@/components/common/states"
-import { StatusChip, type ChipTone } from "@/components/common/status-chip"
+import { StatusDot, type ChipTone } from "@/components/common/status-chip"
 import { Panel } from "@/components/common/surfaces"
 import { Field } from "@/components/forms/field"
 import {
@@ -26,8 +26,13 @@ import {
   Tr,
 } from "@/components/tables/data-table"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
 import { useDebounced } from "@/hooks/use-debounced"
 import { usePermission } from "@/hooks/use-session"
@@ -35,25 +40,21 @@ import { fmtDayMonth } from "@/lib/format"
 import { useServiceMutation } from "@/lib/query"
 import { listSchedules, stopSchedule, type ScheduleRow } from "@/services/medication"
 
-import { ScheduleForm } from "./schedule-form"
-
 const PAGE = 10
 type StateFilter = ScheduleRow["state"] | "all"
 
 const STATE: Record<ScheduleRow["state"], { label: string; tone: ChipTone }> = {
   active: { label: "Active", tone: "success" },
-  upcoming: { label: "Upcoming", tone: "info" },
+  upcoming: { label: "Upcoming", tone: "neutral" },
   ended: { label: "Ended", tone: "neutral" },
-  stopped: { label: "Stopped", tone: "danger" },
+  stopped: { label: "Stopped", tone: "neutral" },
 }
 
-export function SchedulesTab() {
+export function SchedulesTab({ onEdit }: { onEdit: (row: ScheduleRow) => void }) {
   const canRecord = usePermission("record")
   const [search, setSearch] = useState("")
   const [state, setState] = useState<StateFilter>("all")
   const [page, setPage] = useState(1)
-  const [editing, setEditing] = useState<ScheduleRow | null>(null)
-  const [adding, setAdding] = useState(false)
   const [stopping, setStopping] = useState<ScheduleRow | null>(null)
   const [reason, setReason] = useState("")
   const debounced = useDebounced(search)
@@ -73,10 +74,25 @@ export function SchedulesTab() {
   })
 
   return (
-    <Panel>
-      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+    <Panel className="overflow-hidden">
+      <div className="flex flex-col gap-3 p-4 sm:p-5 lg:flex-row lg:items-center">
+        <FilterChips
+          ariaLabel="Schedule state"
+          value={state}
+          onChange={(v) => {
+            setState(v)
+            setPage(1)
+          }}
+          options={[
+            { value: "all", label: "All" },
+            { value: "active", label: "Active" },
+            { value: "upcoming", label: "Upcoming" },
+            { value: "ended", label: "Ended" },
+            { value: "stopped", label: "Stopped" },
+          ]}
+        />
         <SearchInput
-          className="sm:max-w-sm sm:flex-1"
+          className="lg:ml-auto lg:w-[300px]"
           value={search}
           onChange={(v) => {
             setSearch(v)
@@ -84,29 +100,6 @@ export function SchedulesTab() {
           }}
           placeholder="Animal, kennel or item"
         />
-        <Select
-          value={state}
-          onValueChange={(v) => {
-            setState(v as StateFilter)
-            setPage(1)
-          }}
-        >
-          <SelectTrigger className="w-full sm:w-[170px]" aria-label="Schedule state">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All states</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="upcoming">Upcoming</SelectItem>
-            <SelectItem value="ended">Ended</SelectItem>
-            <SelectItem value="stopped">Stopped</SelectItem>
-          </SelectContent>
-        </Select>
-        {canRecord ? (
-          <Button className="sm:ml-auto" onClick={() => setAdding(true)}>
-            <Plus /> Add schedule
-          </Button>
-        ) : null}
       </div>
       {q.isError ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} title="Couldn’t load schedules" />
@@ -115,12 +108,12 @@ export function SchedulesTab() {
           <Table className="min-w-[860px]">
             <THead>
               <tr>
-                <Th>Animal</Th>
-                <Th>Item &amp; dose</Th>
-                <Th>Frequency</Th>
-                <Th>Period</Th>
-                <Th>Linked case</Th>
-                <Th>State</Th>
+                <Th className="text-left">Animal</Th>
+                <Th className="text-left">Item &amp; dose</Th>
+                <Th className="text-left">Frequency</Th>
+                <Th className="text-left">Period</Th>
+                <Th className="text-left">Linked case</Th>
+                <Th className="text-left">State</Th>
                 <Th align="right">Actions</Th>
               </tr>
             </THead>
@@ -154,17 +147,14 @@ export function SchedulesTab() {
                       </Td>
                       <Td>
                         <p>{r.frequency}</p>
-                        <p className="font-mono text-xs text-muted-foreground">{r.schedule.doseTimes.join(" · ")}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">{r.schedule.doseTimes.join(" · ")}</p>
                       </Td>
                       <Td className="whitespace-nowrap">
                         {fmtDayMonth(r.schedule.startDate)}–{fmtDayMonth(r.schedule.endDate)}
                       </Td>
                       <Td>
                         {r.schedule.caseId ? (
-                          <Link
-                            href={`/cases?id=${r.schedule.caseId}`}
-                            className="font-mono text-[13px] font-semibold text-primary hover:underline"
-                          >
+                          <Link href={`/cases?id=${r.schedule.caseId}`} className="text-[13px] font-semibold text-link hover:underline">
                             {r.schedule.caseId}
                           </Link>
                         ) : (
@@ -172,30 +162,28 @@ export function SchedulesTab() {
                         )}
                       </Td>
                       <Td>
-                        <StatusChip tone={STATE[r.state].tone} dot={r.state === "active"}>
+                        <StatusDot tone={STATE[r.state].tone} strong={false}>
                           {STATE[r.state].label}
-                        </StatusChip>
+                        </StatusDot>
                       </Td>
                       <Td align="right">
                         {editable ? (
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setEditing(r)}
-                              aria-label={`Edit ${r.schedule.item} for ${r.animal.name}`}
-                            >
-                              <Pencil /> Edit
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive-outline"
-                              onClick={() => setStopping(r)}
-                              aria-label={`Stop ${r.schedule.item} for ${r.animal.name}`}
-                            >
-                              <Square /> Stop
-                            </Button>
-                          </div>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${r.schedule.item} · ${r.animal.name}`}>
+                                <Ellipsis />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuItem onSelect={() => onEdit(r)}>
+                                <Pencil /> Edit schedule
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem variant="destructive" onSelect={() => setStopping(r)}>
+                                <Square /> Stop schedule…
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         ) : (
                           <span className="text-[13px] text-muted-foreground">by {r.createdByName}</span>
                         )}
@@ -212,40 +200,6 @@ export function SchedulesTab() {
         <span>{rangeLabel(current, PAGE, rows.length, "schedules")}</span>
         <Pagination page={current} pages={pages} onPage={setPage} />
       </TableFooter>
-
-      <Dialog
-        open={Boolean(editing) || adding}
-        onOpenChange={(o) => {
-          if (!o) {
-            setEditing(null)
-            setAdding(false)
-          }
-        }}
-      >
-        <DialogContent className="thin-scroll max-h-[92vh] gap-5 overflow-y-auto rounded-2xl p-6 sm:max-w-[520px]">
-          <DialogHeader className="text-left">
-            <DialogTitle className="text-lg font-semibold">
-              {editing ? `Edit schedule · ${editing.animal.name}` : "Add schedule"}
-            </DialogTitle>
-            <DialogDescription>
-              {editing ? `${editing.animal.kennelCode} · changes are audited` : "Schedules appear in the due list on their start date."}
-            </DialogDescription>
-          </DialogHeader>
-          <ScheduleForm
-            key={editing?.schedule.id ?? "new"}
-            schedule={editing?.schedule}
-            idPrefix="dlg-sched"
-            onDone={() => {
-              setEditing(null)
-              setAdding(false)
-            }}
-            onCancel={() => {
-              setEditing(null)
-              setAdding(false)
-            }}
-          />
-        </DialogContent>
-      </Dialog>
 
       <ConfirmDialog
         open={Boolean(stopping)}

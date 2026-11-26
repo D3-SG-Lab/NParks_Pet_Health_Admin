@@ -1,9 +1,9 @@
 /**
- * The parts of the operations dashboard the API can serve: animals in quarantine
- * (`GET /animals?status=active-monitoring`) and today's inspections per animal
- * (`GET /animals/{id}/inspections`). They feed the "Active animals" and
- * "Checks due" counts and the animal list. "Open cases" and "Needs review" come
- * from the cases and queue derived in `remote/health.ts`.
+ * Operations dashboard on the real API:
+ * - animals in quarantine and today's inspections (`GET /animals?status=active-monitoring`,
+ *   `GET /animals/{id}/inspections`) → Active animals, session checks, abnormal/overdue rows;
+ * - `GET /cases` → Open cases, overdue follow-ups and one row per open case;
+ * - `GET /observations/review-queue` → Needs review.
  */
 import { SESSIONS } from "@/config/app"
 import { currentSession, fromUtc, nowISO, stayProgress, todayISO } from "@/lib/clock"
@@ -11,12 +11,14 @@ import { fmtTime } from "@/lib/format"
 import type { AiSummary, Inspection, Session } from "@/types/domain"
 
 import type { AnimalStayDto } from "../api/types"
-import type { DashboardData, UnwellRow, UnwellStatus } from "../dashboard"
+import { arrivalsByDay, type DashboardData, type UnwellRow, type UnwellStatus } from "../dashboard"
 import type { CheckInfo } from "../derive"
-import { findingsText, liveCaseCounts, loadLiveHealth } from "./health"
+import { listCases } from "./cases"
+import { findingsText, loadLiveHealth } from "./health"
 import { checkFromInspections, toAnimal } from "./mappers"
+import { listReviewQueue } from "./triage"
 
-export type LiveCounts = Omit<DashboardData["counts"], "followUpsOverdue">
+export type LiveCounts = DashboardData["counts"]
 
 export interface LiveDashboard {
   counts: LiveCounts
@@ -84,8 +86,21 @@ function toRow(stay: AnimalStayDto, insps: Inspection[] | null, today: string, s
 export async function getLiveDashboard(): Promise<LiveDashboard> {
   const today = todayISO()
   const session = currentSession()
-  const [health, caseCounts] = await Promise.all([loadLiveHealth(), liveCaseCounts()])
+  const [health, casesRes, queueRes] = await Promise.all([
+    loadLiveHealth(),
+    listCases({ filter: "open" }).then(
+      (r) => ({ ok: true as const, items: r.items }),
+      () => ({ ok: false as const, items: [] })
+    ),
+    listReviewQueue("oldest").then(
+      (r) => ({ ok: true as const, count: r.items.length }),
+      () => ({ ok: false as const, count: 0 })
+    ),
+  ])
   const staying = health.animals.map((h) => h.stay)
+  let sessionDone = 0
+  let sessionTotal = 0
+  let sessionOverdue = 0
 
   let amDue = 0
   let pmDue = 0
@@ -102,6 +117,11 @@ export async function getLiveDashboard(): Promise<LiveDashboard> {
     for (const s of ["AM", "PM"] as const) {
       const check = checkFromInspections(animal, insps, today, s)
       if (check.state === "not_applicable") continue
+      if (s === session) {
+        sessionTotal++
+        if (check.state === "done" || check.state === "abnormal") sessionDone++
+        if (check.state === "overdue") sessionOverdue++
+      }
       expected++
       if (check.state === "due" || check.state === "overdue") {
         if (s === "AM") amDue++
@@ -111,24 +131,59 @@ export async function getLiveDashboard(): Promise<LiveDashboard> {
     rows.push(toRow(stay, insps, today, session))
   })
 
+  // One row per open case; animals without a case only when today's check is abnormal or overdue.
+  const caseRows: UnwellRow[] = casesRes.items.map((c) => {
+    const h = health.animals.find((a) => a.animal.id === c.animal.id)
+    const { day, total } = stayProgress(c.animal.arrivalDate, c.animal.releaseDate, today)
+    return {
+      animal: h?.animal ?? c.animal,
+      speciesName: c.speciesName,
+      status: c.case.status === "needs_review" ? "needs_review" : "open",
+      caseId: c.case.id,
+      aiSummary: c.case.title,
+      assigneeId: c.case.assigneeId,
+      assigneeName: c.assigneeName,
+      nextAction: c.nextAction,
+      updatedAt: c.case.updatedAt,
+      stay: { day, total },
+      summary: { bullets: [{ text: c.case.title, citations: [] }], updatedAt: c.case.updatedAt },
+      filters: [],
+    }
+  })
+  const withCase = new Set(caseRows.map((r) => r.animal.id))
+  const animalRows = rows.filter((r) => !withCase.has(r.animal.id) && (r.status === "abnormal" || r.nextAction.tone === "danger"))
   const blocks = [...new Set(staying.map((s) => s.kennelBlock))].sort()
+  const openCases = casesRes.items
   return {
     counts: {
       activeAnimals: staying.length,
       arrivalsToday: staying.filter((s) => s.arrivalDate === today).length,
+      arrivalsByDay: arrivalsByDay(
+        staying.map((s) => s.arrivalDate),
+        today
+      ),
       blocks: blocks.length > 1 ? `${blocks[0]}–${blocks.at(-1)}` : (blocks[0] ?? "—"),
       checksDue: amDue + pmDue,
       checksDueAM: amDue,
       checksDuePM: pmDue,
       checksDoneRatio: expected ? (expected - amDue - pmDue) / expected : 0,
-      ...caseCounts,
+      session,
+      sessionDone,
+      sessionTotal,
+      sessionOverdue,
+      openCases: openCases.length,
+      casesUpdatedToday: openCases.filter((c) => c.case.updatedAt.startsWith(today)).length,
+      followUpsOverdue: openCases.reduce((n, c) => n + (c.overdueFollowUps ?? 0), 0),
+      needsReview: queueRes.count,
     },
-    rows,
+    rows: [...caseRows, ...animalRows],
     notices: [
       ...(failed
         ? [`Today’s inspections couldn’t be loaded for ${failed} animal${failed === 1 ? "" : "s"}, so “Checks due” leaves them out.`]
         : []),
       ...health.notices.filter((n) => !n.startsWith("Inspections")),
+      ...(casesRes.ok ? [] : ["Cases couldn’t be loaded from the API."]),
+      ...(queueRes.ok ? [] : ["The review queue couldn’t be loaded from the API."]),
     ],
   }
 }

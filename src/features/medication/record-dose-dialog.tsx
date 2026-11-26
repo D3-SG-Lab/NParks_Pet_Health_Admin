@@ -6,7 +6,6 @@ import { z } from "zod"
 import { Clock3 } from "lucide-react"
 
 import { Segmented } from "@/components/common/filters"
-import { KennelCode } from "@/components/common/status-chip"
 import { Field, FormError } from "@/components/forms/field"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -36,14 +35,12 @@ function DoseForm({ row, onClose }: { row: DueRow; onClose: () => void }) {
   const s = row.schedule
   return (
     <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
-      <div className="rounded-xl border border-border bg-subtle px-4 py-3 text-sm">
+      <div className="text-[15px]">
         <p className="font-semibold">
           {s.item} · {s.dose}
           {s.site ? ` · ${s.site}` : ""}
         </p>
-        <p className="mt-0.5 text-muted-foreground">
-          {s.route} · {row.frequency}
-        </p>
+        <p className="mt-0.5 text-sm text-muted-foreground">{[s.route, row.frequency].filter(Boolean).join(" · ")}</p>
       </div>
       <Controller
         control={control}
@@ -55,10 +52,10 @@ function DoseForm({ row, onClose }: { row: DueRow; onClose: () => void }) {
                 ariaLabel="Dose time"
                 value={field.value}
                 onChange={field.onChange}
-                options={row.pendingTimes.map((t) => ({ value: t, label: <span className="font-mono">{t}</span> }))}
+                options={row.pendingTimes.map((t) => ({ value: t, label: <span className="tabular-nums">{t}</span> }))}
               />
             ) : (
-              <p className="font-mono text-sm font-semibold">{field.value} dose</p>
+              <p className="text-[15px] font-semibold tabular-nums">{field.value} dose</p>
             )}
           </Field>
         )}
@@ -78,10 +75,11 @@ function DoseForm({ row, onClose }: { row: DueRow; onClose: () => void }) {
         )}
       />
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Clock3 className="size-3.5" aria-hidden /> Time and officer are captured automatically · {user.name}
+        <Clock3 className="size-3.5 shrink-0" aria-hidden /> Time and officer are captured automatically · {user.name}. Each dose can only
+        be recorded once.
       </p>
       {save.error ? <FormError message={errorMessage(save.error)} /> : null}
-      <DialogFooter className="gap-2">
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
@@ -96,13 +94,13 @@ function DoseForm({ row, onClose }: { row: DueRow; onClose: () => void }) {
 export function RecordDoseDialog({ row, onClose }: { row: DueRow | null; onClose: () => void }) {
   return (
     <Dialog open={Boolean(row)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="gap-5 rounded-2xl p-6 sm:max-w-[460px]">
+      <DialogContent className="sm:max-w-[460px]">
         {row ? (
           <>
             <DialogHeader className="text-left">
-              <DialogTitle className="text-lg font-semibold">Record dose · {row.animal.name}</DialogTitle>
-              <DialogDescription className="flex items-center gap-2">
-                <KennelCode code={row.animal.kennelCode} /> Double-recording the same dose is blocked.
+              <DialogTitle>Record dose</DialogTitle>
+              <DialogDescription>
+                {row.animal.name} · {row.animal.kennelCode}
               </DialogDescription>
             </DialogHeader>
             <DoseForm key={row.schedule.id} row={row} onClose={onClose} />

@@ -1,25 +1,25 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { Plus, Send, X } from "lucide-react"
+import { Plus, X } from "lucide-react"
 import { z } from "zod"
 
 import { Segmented } from "@/components/common/filters"
 import { Field, FormError } from "@/components/forms/field"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Switch } from "@/components/ui/switch"
 import { ROLE_LABEL } from "@/config/rbac"
 import { errorMessage, isApiError } from "@/lib/errors"
 import { useServiceMutation } from "@/lib/query"
 import { getReferenceData } from "@/services/reference"
-import { createUser, resendInvitation, updateUser } from "@/services/users"
+import { createUser, updateUser } from "@/services/users"
 import type { IdentityProvider, Role, User } from "@/types/domain"
 import { isApiMode } from "@/services/api/config"
 
@@ -56,23 +56,32 @@ interface UserDrawerProps {
   onOpenChange: (open: boolean) => void
   /** Null = add user. */
   user: User | null
+  /** Opened from "Change kennel access": focus the kennel picker. */
+  focusKennels?: boolean
 }
 
-export function UserDrawer({ open, onOpenChange, user }: UserDrawerProps) {
+export function UserDrawer({ open, onOpenChange, user, focusKennels }: UserDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[440px]">
+      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[460px]">
         {/* Keyed so the form resets each time a different user (or Add) is opened. */}
-        {open ? <UserForm key={user?.id ?? "new"} user={user} onDone={() => onOpenChange(false)} /> : null}
+        {open ? <UserForm key={user?.id ?? "new"} user={user} focusKennels={focusKennels} onDone={() => onOpenChange(false)} /> : null}
       </SheetContent>
     </Sheet>
   )
 }
 
-function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
+function UserForm({ user, focusKennels, onDone }: { user: User | null; focusKennels?: boolean; onDone: () => void }) {
   const editing = Boolean(user)
   const [formError, setFormError] = useState<string | null>(null)
   const [scopeOpen, setScopeOpen] = useState(false)
+  const addKennelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!focusKennels) return
+    // After the drawer's own focus trap settles on its first field.
+    const t = window.setTimeout(() => addKennelRef.current?.focus(), 50)
+    return () => window.clearTimeout(t)
+  }, [focusKennels])
   const { data: ref } = useQuery({ queryKey: ["reference"], queryFn: getReferenceData })
 
   const form = useForm<FormValues>({
@@ -111,7 +120,6 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
     onError: onApiError,
     onSuccess: onDone,
   })
-  const resend = useServiceMutation(() => resendInvitation(user!.id), { success: "Invitation email resent" })
 
   const submit = handleSubmit((v) => {
     setFormError(null)
@@ -133,44 +141,34 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
 
   return (
     <form onSubmit={submit} className="flex h-full flex-col" noValidate>
-      <SheetHeader className="border-b border-border px-5 py-4">
-        <SheetTitle className="text-lg">{editing ? `Edit ${user?.name}` : "Add user"}</SheetTitle>
-        <SheetDescription>
-          {editing
-            ? "Changes take effect immediately and are audited."
-            : API
-              ? "Creates an NParks admin account. It stays inactive until the admin first signs in."
-              : "Users sign in through the Officer IdP or the Contractor IdP."}
+      <SheetHeader>
+        <SheetTitle>{editing ? `Edit ${user?.name}` : "Add user"}</SheetTitle>
+        <SheetDescription className={API ? undefined : "sr-only"}>
+          {API
+            ? "Creates an NParks admin account. It stays inactive until the admin first signs in."
+            : editing
+              ? "Changes take effect immediately and are audited."
+              : "Officers and contractors sign in through their own identity provider."}
         </SheetDescription>
       </SheetHeader>
 
-      <div className="thin-scroll flex-1 space-y-5 overflow-y-auto px-5 py-5">
+      <div className="thin-scroll flex-1 space-y-5 overflow-y-auto px-7 py-4">
         {API ? null : (
-          <Field label="Identity provider" required>
+          <Field label="Signs in as">
             <Segmented
-              ariaLabel="Identity provider"
-              className="w-full"
+              ariaLabel="Signs in as"
+              className="self-start"
               value={idp}
               onChange={changeIdp}
               options={[
-                { value: "officer", label: "Officer IdP" },
-                { value: "contractor", label: "Contractor IdP" },
+                { value: "officer", label: "Officer" },
+                { value: "contractor", label: "Contractor" },
               ]}
             />
           </Field>
         )}
 
-        <Field
-          label="Work email"
-          htmlFor="user-email"
-          required
-          error={formState.errors.email?.message}
-          hint={
-            idp === "contractor"
-              ? "Must match the account in the contractor’s identity provider"
-              : "Must be the officer’s @nparks.gov.sg account"
-          }
-        >
+        <Field label="Work email" htmlFor="user-email" error={formState.errors.email?.message}>
           <Input
             id="user-email"
             type="email"
@@ -181,43 +179,40 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
           />
         </Field>
 
-        <Field label="Display name" htmlFor="user-name" required error={formState.errors.name?.message}>
+        <Field label="Display name" htmlFor="user-name" error={formState.errors.name?.message}>
           <Input id="user-name" placeholder="e.g. J. Ng" aria-invalid={Boolean(formState.errors.name) || undefined} {...register("name")} />
         </Field>
 
-        <Field label="Role" htmlFor="user-role" required error={formState.errors.role?.message}>
-          <Controller
-            control={control}
-            name="role"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={(v) => field.onChange(v as Role)} disabled={idp === "contractor"}>
-                <SelectTrigger id="user-role" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {ROLE_LABEL[r]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </Field>
+        {API || idp === "contractor" ? null : (
+          <Field label="Role" htmlFor="user-role" error={formState.errors.role?.message}>
+            <Controller
+              control={control}
+              name="role"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v as Role)}>
+                  <SelectTrigger id="user-role" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roles.map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {ROLE_LABEL[r]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </Field>
+        )}
 
         {role === "contractor" ? (
-          <Field
-            label="Kennel scope"
-            required
-            error={formState.errors.kennelScope?.message}
-            hint="Contractors only see animals in these kennels"
-          >
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Kennel scope">
+          <Field label="Kennel access" error={formState.errors.kennelScope?.message} hint="Contractors only see these kennels.">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Kennel access">
               {scope.map((code) => (
                 <span
                   key={code}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft pr-1 pl-2.5 font-mono text-[13px] font-semibold text-primary"
+                  className="inline-flex h-9 items-center gap-0.5 rounded-full bg-info-soft pr-1 pl-3 text-[13px] font-semibold text-link"
                 >
                   {code}
                   <button
@@ -229,7 +224,7 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
                         { shouldValidate: formState.isSubmitted }
                       )
                     }
-                    className="inline-flex size-6 items-center justify-center rounded-md hover:bg-primary/10"
+                    className="inline-flex size-7 items-center justify-center rounded-full hover:bg-link/10"
                     aria-label={`Remove ${code}`}
                   >
                     <X className="size-3.5" />
@@ -238,11 +233,11 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
               ))}
               <Popover open={scopeOpen} onOpenChange={setScopeOpen}>
                 <PopoverTrigger asChild>
-                  <Button type="button" variant="outline" size="sm" className="rounded-full" disabled={available.length === 0}>
+                  <Button ref={addKennelRef} type="button" variant="outline" size="sm" disabled={available.length === 0}>
                     <Plus /> Add
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-56 p-1.5">
+                <PopoverContent align="start" className="w-60 gap-0 rounded-2xl p-1.5">
                   {available.map((b) => (
                     <button
                       key={b.code}
@@ -251,9 +246,9 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
                         setValue("kennelScope", [...scope, b.code].sort(), { shouldValidate: formState.isSubmitted })
                         setScopeOpen(false)
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-muted"
                     >
-                      <span className="font-mono text-xs font-semibold">{b.code}</span>
+                      <span className="font-semibold">{b.code}</span>
                       <span className="text-muted-foreground">{b.name}</span>
                     </button>
                   ))}
@@ -263,33 +258,23 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
           </Field>
         ) : null}
 
-        {API ? null : !editing ? (
+        {API || editing ? null : (
           <Controller
             control={control}
             name="sendInvitation"
             render={({ field }) => (
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-muted px-4 py-3">
-                <span>
-                  <span className="block text-[15px] font-semibold">Send invitation email</span>
-                  <span className="block text-xs text-muted-foreground">Account activates on first sign-in</span>
-                </span>
-                <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Send invitation email" />
+              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-muted px-4 py-3.5">
+                <span className="text-[15px] font-medium">Email an invitation</span>
+                <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} aria-label="Email an invitation" />
               </label>
             )}
           />
-        ) : user?.status === "invited" ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
-            <span>Invitation pending — the account activates on first sign-in.</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => resend.mutate()} loading={resend.isPending}>
-              {!resend.isPending ? <Send /> : null} Resend
-            </Button>
-          </div>
-        ) : null}
+        )}
 
         <FormError message={formError} />
       </div>
 
-      <SheetFooter className="flex-row justify-end gap-2 border-t border-border px-5 py-4">
+      <SheetFooter className="flex-row justify-end gap-2 pt-4">
         <Button type="button" variant="outline" onClick={onDone} disabled={pending}>
           Cancel
         </Button>

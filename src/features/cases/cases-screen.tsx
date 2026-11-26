@@ -1,44 +1,82 @@
 "use client"
 
-import { useState } from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { Download } from "lucide-react"
+import { Download, MoreHorizontal } from "lucide-react"
 import { toast } from "sonner"
 
+import { ApiNotices } from "@/components/common/api-banners"
+import { AnimalAvatar } from "@/components/common/avatars"
+import { PageTabs, SearchInput } from "@/components/common/filters"
 import { PageHeader } from "@/components/common/page-header"
+import { EmptyState, QueryError } from "@/components/common/states"
+import { KennelCode, StatusChip } from "@/components/common/status-chip"
 import { Panel } from "@/components/common/surfaces"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useDebounced } from "@/hooks/use-debounced"
 import { todayISO } from "@/lib/clock"
 import { downloadCsv } from "@/lib/csv"
 import { errorMessage } from "@/lib/errors"
-import { fmtDateTime } from "@/lib/format"
+import { fmtDateTime, fmtRelative } from "@/lib/format"
 import { CASE_STATUS } from "@/lib/status"
-import { listCases, recordCaseExport, type CaseFilter } from "@/services/cases"
+import { listCases, recordCaseExport, type CaseFilter, type CaseListItem } from "@/services/cases"
 
-import { CaseDetailPanel } from "./case-detail"
-import { CaseList } from "./case-list"
-import { ApiNotices, DerivedDataBanner } from "@/components/common/api-banners"
+type View = Extract<CaseFilter, "open" | "needs_review" | "assigned_to_me" | "closed">
 
-/** Health cases workbench — list + detail split view (FE-015, FE-016; Admin_Design.pdf p.4). */
+/** Tag on a case card: overdue follow-ups win, then review, then the case status. */
+export function caseTag(i: CaseListItem): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
+  if (i.case.status === "closed") return { label: "Closed", tone: "neutral" }
+  if ((i.overdueFollowUps ?? 0) > 0 || i.nextAction.tone === "danger") return { label: "Follow-up overdue", tone: "danger" }
+  if (i.case.status === "needs_review") return { label: "Needs review", tone: "warning" }
+  return { label: "Open", tone: "info" }
+}
+
+function CaseCard({ item }: { item: CaseListItem }) {
+  const tag = caseTag(item)
+  const c = item.case
+  return (
+    <Link
+      href={`/cases/${encodeURIComponent(c.id)}`}
+      className="flex flex-col rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-raised)] focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <StatusChip tone={tag.tone}>{tag.label}</StatusChip>
+        <span className="text-[13px] text-muted-foreground">{fmtRelative(c.updatedAt)}</span>
+      </div>
+      <h2 className="mt-4 line-clamp-2 text-lg leading-6 font-semibold text-foreground">{c.title}</h2>
+      <p className="mt-1 text-[13px] text-muted-foreground">{c.id}</p>
+      <div className="[margin-top:max(1rem,auto)] mt-auto flex items-center gap-2.5 border-t border-border pt-4">
+        <AnimalAvatar name={item.animal.name} speciesId={item.animal.speciesId} size="sm" />
+        <span className="truncate text-[15px] font-semibold">{item.animal.name}</span>
+        <KennelCode code={item.animal.kennelCode} />
+        <span className={`ml-auto shrink-0 truncate text-[13px] ${c.assigneeId ? "text-muted-foreground" : "font-semibold text-warning"}`}>
+          {c.assigneeId ? item.assigneeName : "Unassigned"}
+        </span>
+      </div>
+    </Link>
+  )
+}
+
+/** Cases: pill tabs + search, card grid. `?id=` links from older views open the case page. */
 export function CasesScreen() {
   const router = useRouter()
-  const pathname = usePathname()
   const params = useSearchParams()
-  const paramId = params.get("id")
-  const [filter, setFilter] = useState<CaseFilter>("open")
+  const legacyId = params.get("id")
+  const [view, setView] = useState<View>("open")
   const [search, setSearch] = useState("")
   const q = useDebounced(search, 200)
 
-  const list = useQuery({ queryKey: ["cases", filter, q], queryFn: () => listCases({ filter, search: q }) })
-  const items = list.data?.items
-  // Desktop shows the first case when nothing is selected; mobile shows the list until a case is picked.
-  const effectiveId = paramId ?? items?.[0]?.case.id ?? null
+  useEffect(() => {
+    if (legacyId) router.replace(`/cases/${encodeURIComponent(legacyId)}`)
+  }, [legacyId, router])
 
-  const select = (id: string | null) => {
-    router.replace(id ? `${pathname}?id=${encodeURIComponent(id)}` : pathname, { scroll: false })
-  }
+  const list = useQuery({ queryKey: ["cases", view, q], queryFn: () => listCases({ filter: view, search: q }) })
+  const items = list.data?.items
+  const counts = list.data?.counts
 
   const exportCsv = async () => {
     if (!items?.length) {
@@ -67,57 +105,96 @@ export function CasesScreen() {
         items.map((i) => i.case.id),
         "CSV"
       )
-      toast.success(`Exported ${items.length} case${items.length === 1 ? "" : "s"} · export audited`)
+      toast.success(`Exported ${items.length} case${items.length === 1 ? "" : "s"}`)
     } catch (e) {
       toast.error(errorMessage(e))
     }
   }
 
-  const counts = list.data?.counts
-
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Health cases"
-        description={counts ? `Officer workbench · ${counts.open} open, ${counts.needs_review} need review` : "Officer workbench"}
+        eyebrow={counts ? `${counts.open} open · ${counts.needs_review} need review` : " "}
+        title="Cases"
         actions={
-          <Button variant="outline" onClick={exportCsv} disabled={list.isPending}>
-            <Download /> Export CSV
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="More actions">
+                <MoreHorizontal className="size-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onSelect={() => void exportCsv()} disabled={list.isPending}>
+                <Download /> Export CSV
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         }
       />
-      <DerivedDataBanner>
-        The API has no case endpoint, so each case here is one animal in quarantine with abnormal inspection findings or staff observations
-        in the last 14 days. Cases with observations awaiting review show as “Needs review”. Assigning, follow-ups, notes and closing need a
-        case endpoint and are turned off.
-      </DerivedDataBanner>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <PageTabs
+          value={view}
+          onChange={setView}
+          tabs={[
+            { value: "open", label: "Open", count: counts?.open },
+            { value: "needs_review", label: "Needs review", count: counts?.needs_review },
+            { value: "assigned_to_me", label: "Mine" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
+        <SearchInput
+          className="w-full lg:w-[400px]"
+          value={search}
+          onChange={setSearch}
+          placeholder="Animal, kennel or case no."
+          shortcut
+        />
+      </div>
       <ApiNotices notices={list.data?.notices} />
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
-        <Panel className={paramId ? "hidden overflow-hidden lg:block" : "overflow-hidden"}>
-          <CaseList
-            items={items}
-            counts={counts}
-            isPending={list.isPending}
-            error={list.error}
-            onRetry={() => void list.refetch()}
-            filter={filter}
-            onFilter={setFilter}
-            search={search}
-            onSearch={setSearch}
-            selectedId={effectiveId}
-            onSelect={select}
+
+      {list.isError ? (
+        <Panel>
+          <QueryError error={list.error} onRetry={() => void list.refetch()} title="Couldn’t load cases" />
+        </Panel>
+      ) : list.isPending ? (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Panel key={i} className="space-y-4 p-6">
+              <Skeleton className="h-6 w-28 rounded-full" />
+              <Skeleton className="h-5 w-3/4" />
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-8 w-full" />
+            </Panel>
+          ))}
+        </div>
+      ) : !items?.length ? (
+        <Panel className="py-6">
+          <EmptyState
+            icon={search ? "search" : "check"}
+            title={search ? "No cases match" : view === "closed" ? "No closed cases" : "No cases here"}
+            description={
+              search
+                ? "Try a different animal, kennel or case number."
+                : view === "assigned_to_me"
+                  ? "Nothing is assigned to you right now."
+                  : undefined
+            }
+            action={
+              search ? (
+                <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+                  Clear search
+                </Button>
+              ) : undefined
+            }
           />
         </Panel>
-        <div className={paramId ? "min-w-0" : "hidden min-w-0 lg:block"}>
-          {effectiveId ? (
-            <CaseDetailPanel key={effectiveId} caseId={effectiveId} onBack={() => select(null)} />
-          ) : list.isPending ? null : (
-            <Panel className="flex min-h-[320px] items-center justify-center p-8 text-sm text-muted-foreground">
-              Select a case to see its details.
-            </Panel>
-          )}
+      ) : (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {items.map((i) => (
+            <CaseCard key={i.case.id} item={i} />
+          ))}
         </div>
-      </div>
+      )}
     </div>
   )
 }

@@ -80,7 +80,7 @@ function DoseTimes({
       {value.map((t, i) => (
         <span
           key={i}
-          className="inline-flex h-10 items-center gap-1 rounded-lg border border-input bg-card pr-1 pl-2 aria-invalid:border-destructive"
+          className="inline-flex h-11 items-center gap-1 rounded-xl border border-input bg-card pr-1.5 pl-3 aria-invalid:border-destructive"
           aria-invalid={invalid || undefined}
         >
           <input
@@ -88,7 +88,7 @@ function DoseTimes({
             value={t}
             aria-label={`Dose time ${i + 1}`}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
-            className="w-[118px] bg-transparent font-mono text-sm outline-none"
+            className="w-[118px] bg-transparent text-sm tabular-nums outline-none"
           />
           <button
             type="button"
@@ -236,7 +236,7 @@ export function ScheduleForm({ schedule, initialAnimalId, onDone, onCancel, idPr
         control={control}
         name="item"
         render={({ field, fieldState }) => (
-          <Field label="Item" required htmlFor={id("item")} error={fieldState.error?.message}>
+          <Field label="Medication" required htmlFor={id("item")} error={fieldState.error?.message}>
             <Input id={id("item")} placeholder="e.g. Kaolin suspension" {...field} aria-invalid={Boolean(fieldState.error) || undefined} />
           </Field>
         )}
@@ -366,7 +366,7 @@ export function ScheduleForm({ schedule, initialAnimalId, onDone, onCancel, idPr
             hint={animalId && casesQ.data?.length === 0 ? "No open cases for this animal" : undefined}
           >
             <Select value={field.value} onValueChange={field.onChange} disabled={!animalId}>
-              <SelectTrigger id={id("case")} className="w-full font-mono">
+              <SelectTrigger id={id("case")} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -384,7 +384,7 @@ export function ScheduleForm({ schedule, initialAnimalId, onDone, onCancel, idPr
 
       {save.error ? <FormError message={errorMessage(save.error)} /> : null}
 
-      <div className="flex justify-end gap-2 pt-1">
+      <div className="flex justify-end gap-2 pt-2">
         <Button
           type="button"
           variant="outline"
@@ -396,7 +396,7 @@ export function ScheduleForm({ schedule, initialAnimalId, onDone, onCancel, idPr
           Cancel
         </Button>
         <Button type="submit" loading={save.isPending} disabled={!formState.isValid}>
-          {schedule ? "Save changes" : "Save schedule"}
+          {schedule ? "Save changes" : "Save"}
         </Button>
       </div>
     </form>

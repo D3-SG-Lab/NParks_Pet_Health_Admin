@@ -21,7 +21,7 @@ export function MediaThumb({
 }: {
   media: MediaRef
   onClick?: () => void
-  size?: "sm" | "md"
+  size?: "sm" | "md" | "lg"
   className?: string
 }) {
   const video = media.kind === "video"
@@ -31,15 +31,13 @@ export function MediaThumb({
       onClick={onClick}
       aria-label={`${video ? "Play video" : "View photo"}: ${media.caption}`}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-lg transition-transform hover:scale-[1.02] focus-visible:ring-3 focus-visible:ring-primary/25 focus-visible:outline-none",
-        size === "md" ? "size-[72px]" : "size-14",
-        video
-          ? "bg-[#23343e] text-white"
-          : "border border-border bg-[repeating-linear-gradient(135deg,#eef2f1_0_6px,#f7f9f8_6px_12px)] text-muted-foreground",
+        "inline-flex shrink-0 items-center justify-center rounded-xl transition-transform hover:scale-[1.02] focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+        size === "lg" ? "aspect-[4/3] w-full" : size === "md" ? "h-[72px] w-24" : "size-14",
+        video ? "bg-primary text-white" : "bg-muted text-muted-foreground/70",
         className
       )}
     >
-      {video ? <Play className="size-5 fill-current" aria-hidden /> : <ImageIcon className="size-5" aria-hidden />}
+      {video ? <Play className="size-4 fill-current" aria-hidden /> : <ImageIcon className="size-5 opacity-0" aria-hidden />}
     </button>
   )
 }

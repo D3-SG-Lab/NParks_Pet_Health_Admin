@@ -1,36 +1,41 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { FolderOpen, Loader2, PawPrint, Search } from "lucide-react"
+import { Clock3, FolderOpen, Loader2, PawPrint, Search } from "lucide-react"
 
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { useDebounced } from "@/hooks/use-debounced"
 import { cn } from "@/lib/utils"
-import { globalSearch } from "@/services/animals"
+import { globalSearch, recentAnimals } from "@/services/animals"
 
-/** Top-bar search: kennel code, name, microchip or case no. Press "/" to focus. */
-export function GlobalSearch({ compact }: { compact?: boolean }) {
+/**
+ * "Search animals, cases…" (Today header): kennel code, name, microchip or case
+ * no. "/" focuses it (handled by the app shell). With an empty query it lists
+ * the animals you opened last (API: `GET /me/recent-animals`).
+ */
+export function GlobalSearch({ compact, className }: { compact?: boolean; className?: string }) {
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState("")
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const q = useDebounced(value.trim(), 200)
-  const { data = [], isFetching } = useQuery({ queryKey: ["global-search", q], queryFn: () => globalSearch(q), enabled: q.length >= 2 })
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) && !target.isContentEditable) {
-        e.preventDefault()
-        inputRef.current?.focus()
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  const search = useQuery({ queryKey: ["global-search", q], queryFn: () => globalSearch(q), enabled: q.length >= 2 })
+  const recent = useQuery({ queryKey: ["recent-animals"], queryFn: recentAnimals, enabled: open && q.length < 2, staleTime: 30_000 })
+  const showRecent = q.length < 2
+  const data = showRecent
+    ? (recent.data ?? []).map((r) => ({
+        kind: "animal" as const,
+        id: r.animal.id,
+        title: r.animal.name,
+        subtitle: `${r.animal.kennelCode} · ${r.speciesName}`,
+        href: `/animals/${r.animal.id}`,
+      }))
+    : (search.data ?? [])
+  const isFetching = showRecent ? recent.isFetching : search.isFetching
+  const panelOpen = open && (q.length >= 2 || data.length > 0)
 
   const go = (href: string) => {
     setOpen(false)
@@ -40,10 +45,16 @@ export function GlobalSearch({ compact }: { compact?: boolean }) {
   }
 
   return (
-    <Popover open={open && q.length >= 2} onOpenChange={setOpen}>
+    <Popover
+      open={panelOpen}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setActive(0)
+      }}
+    >
       <PopoverAnchor asChild>
-        <div className={cn("relative w-full", compact ? "max-w-none" : "max-w-[440px]")}>
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <div className={cn("relative w-full", compact ? "max-w-none" : "max-w-[400px]", className)}>
+          <Search className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             ref={inputRef}
             value={value}
@@ -68,15 +79,16 @@ export function GlobalSearch({ compact }: { compact?: boolean }) {
                 inputRef.current?.blur()
               }
             }}
-            placeholder={compact ? "Kennel, name, microchip or case" : "Search kennel code, name, microchip or case no."}
+            placeholder="Search animals, cases…"
             aria-label="Search kennel code, name, microchip or case number"
             role="combobox"
-            aria-expanded={open && q.length >= 2}
+            data-shortcut="/"
+            aria-expanded={panelOpen}
             aria-controls="global-search-results"
-            className="h-10 w-full rounded-xl border border-border bg-muted/70 pr-10 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-primary/15"
+            className="h-12 w-full rounded-full border border-border-strong bg-card pr-12 pl-11 text-[15px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/30 focus-visible:ring-3 focus-visible:ring-link/15"
           />
           {!compact ? (
-            <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden h-6 -translate-y-1/2 items-center rounded-md border border-border bg-card px-1.5 font-mono text-xs text-muted-foreground sm:inline-flex">
+            <kbd className="pointer-events-none absolute top-1/2 right-4 hidden h-6 min-w-6 -translate-y-1/2 items-center justify-center rounded-md bg-muted px-1.5 text-xs text-muted-foreground sm:inline-flex">
               /
             </kbd>
           ) : null}
@@ -84,10 +96,13 @@ export function GlobalSearch({ compact }: { compact?: boolean }) {
       </PopoverAnchor>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] min-w-[300px] p-1.5"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[300px] rounded-2xl p-1.5"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <div id="global-search-results" role="listbox">
+          {showRecent && data.length > 0 ? (
+            <p className="px-3 pt-2 pb-1 text-xs font-semibold text-muted-foreground">Recently viewed</p>
+          ) : null}
           {isFetching && data.length === 0 ? (
             <p className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Searching…
@@ -103,9 +118,15 @@ export function GlobalSearch({ compact }: { compact?: boolean }) {
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => go(r.href)}
-                className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left", i === active && "bg-muted")}
+                className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left", i === active && "bg-muted")}
               >
-                {r.kind === "animal" ? <PawPrint className="size-4 text-primary" /> : <FolderOpen className="size-4 text-info" />}
+                {showRecent ? (
+                  <Clock3 className="size-4 text-muted-foreground" />
+                ) : r.kind === "animal" ? (
+                  <PawPrint className="size-4 text-foreground" />
+                ) : (
+                  <FolderOpen className="size-4 text-link" />
+                )}
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{r.title}</span>
                   <span className="block truncate text-xs text-muted-foreground">{r.subtitle}</span>

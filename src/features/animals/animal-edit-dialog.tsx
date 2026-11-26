@@ -9,7 +9,7 @@ import { Segmented } from "@/components/common/filters"
 import { DatePicker } from "@/components/forms/date-picker"
 import { Field } from "@/components/forms/field"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { todayISO } from "@/lib/clock"
@@ -37,18 +37,28 @@ type FormInput = z.input<typeof schema>
 type FormValues = z.output<typeof schema>
 const FIELDS = ["name", "breed", "sex", "dateOfBirth", "origin", "microchip", "kennelCode", "releaseDate"] as const
 
-/** Edit animal profile (BE-009 "update the profile"). */
-export function AnimalEditDialog({ animal, open, onOpenChange }: { animal: Animal; open: boolean; onOpenChange: (o: boolean) => void }) {
+/** "Edit details" drawer (record "⋯" menu). `focus="kennel"` is the "Move kennel" entry point. */
+export function AnimalEditDialog({
+  animal,
+  open,
+  onOpenChange,
+  focus,
+}: {
+  animal: Animal
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  focus?: "kennel"
+}) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl p-6 sm:max-w-[620px]">
-        {open ? <EditForm animal={animal} onClose={() => onOpenChange(false)} /> : null}
-      </DialogContent>
-    </Dialog>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-[480px]">
+        {open ? <EditForm animal={animal} onClose={() => onOpenChange(false)} focus={focus} /> : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 
-function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) {
+function EditForm({ animal, onClose, focus }: { animal: Animal; onClose: () => void; focus?: "kennel" }) {
   const kennels = useQuery({
     queryKey: ["available-kennels", animal.speciesId, animal.id],
     queryFn: () => availableKennels(animal.speciesId, animal.id),
@@ -82,19 +92,38 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
   )
 
   return (
-    <form onSubmit={form.handleSubmit((v) => save.mutate(v))} noValidate className="space-y-5">
-      <DialogHeader className="text-left">
-        <DialogTitle className="text-lg">Edit {animal.name}</DialogTitle>
-        <DialogDescription>Changes are audited with before and after values.</DialogDescription>
-      </DialogHeader>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Pet name" required htmlFor="ed-name" error={e.name?.message}>
+    <form onSubmit={form.handleSubmit((v) => save.mutate(v))} noValidate className="flex min-h-full flex-col">
+      <SheetHeader className="text-left">
+        <SheetTitle>{focus === "kennel" ? `Move ${animal.name}` : `Edit ${animal.name}`}</SheetTitle>
+        <SheetDescription className="sr-only">Changes are audited with before and after values.</SheetDescription>
+      </SheetHeader>
+      <div className="grid gap-5 px-7 py-5 sm:grid-cols-2">
+        <Field label="Name" htmlFor="ed-name" error={e.name?.message} className="sm:col-span-2">
           <Input id="ed-name" aria-invalid={Boolean(e.name)} {...form.register("name")} />
+        </Field>
+        <Field
+          label="Microchip"
+          htmlFor="ed-mc"
+          error={e.microchip?.message}
+          className="sm:col-span-2"
+          hint={animal.stayStatus === "active" ? "Locked during an active stay." : undefined}
+        >
+          <Input
+            id="ed-mc"
+            inputMode="numeric"
+            className="font-mono read-only:bg-muted read-only:text-foreground/70"
+            readOnly={animal.stayStatus === "active"}
+            aria-invalid={Boolean(e.microchip)}
+            {...form.register("microchip")}
+          />
+        </Field>
+        <Field label="Breed" htmlFor="ed-breed" error={e.breed?.message} className="sm:col-span-2">
+          <Input id="ed-breed" {...form.register("breed")} />
         </Field>
         <Field label="Breed" htmlFor="ed-breed" error={e.breed?.message}>
           <Input id="ed-breed" {...form.register("breed")} />
         </Field>
-        <Field label="Sex" required>
+        <Field label="Sex">
           <Controller
             control={form.control}
             name="sex"
@@ -112,7 +141,7 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
             )}
           />
         </Field>
-        <Field label="Date of birth" required error={e.dateOfBirth?.message}>
+        <Field label="Date of birth" error={e.dateOfBirth?.message}>
           <Controller
             control={form.control}
             name="dateOfBirth"
@@ -127,7 +156,7 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
             )}
           />
         </Field>
-        <Field label="Country of origin" required error={e.origin?.message}>
+        <Field label="Arriving from" error={e.origin?.message}>
           <Controller
             control={form.control}
             name="origin"
@@ -147,16 +176,13 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
             )}
           />
         </Field>
-        <Field label="Microchip no." required htmlFor="ed-mc" error={e.microchip?.message}>
-          <Input id="ed-mc" inputMode="numeric" className="font-mono" aria-invalid={Boolean(e.microchip)} {...form.register("microchip")} />
-        </Field>
-        <Field label="Kennel / room" required error={e.kennelCode?.message} hint="Only vacant kennels that take this species are listed.">
+        <Field label="Kennel" error={e.kennelCode?.message} hint="Only free kennels that take this species are listed.">
           <Controller
             control={form.control}
             name="kennelCode"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger className="w-full" aria-label="Kennel">
+                <SelectTrigger className="w-full" aria-label="Kennel" autoFocus={focus === "kennel"}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -171,7 +197,7 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
             )}
           />
         </Field>
-        <Field label="Release date" required error={e.releaseDate?.message}>
+        <Field label="Planned release" error={e.releaseDate?.message} className="sm:col-span-2">
           <Controller
             control={form.control}
             name="releaseDate"
@@ -187,19 +213,15 @@ function EditForm({ animal, onClose }: { animal: Animal; onClose: () => void }) 
           />
         </Field>
       </div>
-      {e.root?.message ? (
-        <p className="rounded-lg border border-destructive-border bg-destructive-tile px-3 py-2.5 text-sm text-destructive">
-          {e.root.message}
-        </p>
-      ) : null}
-      <DialogFooter>
+      {e.root?.message ? <p className="mx-7 rounded-xl bg-destructive-tile px-4 py-3 text-sm text-destructive">{e.root.message}</p> : null}
+      <SheetFooter className="flex-row justify-end pt-4">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
         <Button type="submit" loading={save.isPending}>
           Save changes
         </Button>
-      </DialogFooter>
+      </SheetFooter>
     </form>
   )
 }

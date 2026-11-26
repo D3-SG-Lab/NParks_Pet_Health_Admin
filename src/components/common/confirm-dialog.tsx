@@ -47,33 +47,37 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => !loading && onOpenChange(o)}>
-      <AlertDialogContent className="gap-5 rounded-2xl p-6 sm:max-w-[520px]">
-        <AlertDialogHeader className="flex-row items-start gap-4 space-y-0 text-left">
+      <AlertDialogContent className="gap-5 rounded-3xl p-7 sm:max-w-[520px]">
+        <AlertDialogHeader className="items-start gap-0 space-y-0 text-left">
           {icon ? (
             <span
               className={cn(
-                "inline-flex size-11 shrink-0 items-center justify-center rounded-xl",
-                destructive ? "bg-destructive-soft text-destructive" : "bg-primary-soft text-primary"
+                "mb-5 inline-flex size-12 shrink-0 items-center justify-center rounded-2xl [&_svg]:size-5",
+                destructive ? "bg-destructive-soft text-destructive" : "bg-muted text-foreground"
               )}
             >
               {icon}
             </span>
           ) : null}
-          <div className="min-w-0 space-y-1">
-            <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
-            {description ? (
-              <AlertDialogDescription className="text-[15px] text-muted-foreground">{description}</AlertDialogDescription>
-            ) : null}
-          </div>
+          <AlertDialogTitle className="text-[22px] leading-7 font-bold tracking-[-0.01em]">{title}</AlertDialogTitle>
+          {description ? (
+            <AlertDialogDescription className="mt-1.5 text-[15px] text-muted-foreground">{description}</AlertDialogDescription>
+          ) : null}
         </AlertDialogHeader>
         {children}
-        <AlertDialogFooter className="gap-2">
+        <AlertDialogFooter className="grid grid-cols-2 gap-3 sm:grid-cols-2">
           <AlertDialogCancel asChild>
-            <Button variant="outline" disabled={loading}>
+            <Button variant="outline" disabled={loading} className="w-full">
               {cancelLabel}
             </Button>
           </AlertDialogCancel>
-          <Button variant={destructive ? "destructive" : "default"} loading={loading} disabled={confirmDisabled} onClick={onConfirm}>
+          <Button
+            variant={destructive ? "destructive" : "default"}
+            loading={loading}
+            disabled={confirmDisabled}
+            onClick={onConfirm}
+            className="w-full"
+          >
             {confirmLabel}
           </Button>
         </AlertDialogFooter>

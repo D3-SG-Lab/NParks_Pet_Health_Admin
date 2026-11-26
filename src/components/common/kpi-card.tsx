@@ -2,62 +2,62 @@ import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
-import { ProgressBar } from "./surfaces"
-
 type Tone = "default" | "success" | "info" | "warning" | "danger" | "abnormal"
 
-const VALUE_TONE: Record<Tone, string> = {
-  default: "text-foreground",
+const SUB_TONE: Record<Tone, string> = {
+  default: "text-muted-foreground",
   success: "text-success",
   info: "text-info",
   warning: "text-warning",
-  danger: "text-destructive",
-  abnormal: "text-abnormal",
-}
-
-const CARD_TONE: Record<Tone, string> = {
-  default: "border-border bg-card",
-  success: "border-border bg-card",
-  info: "border-border bg-card",
-  warning: "border-warning-border bg-warning-tile",
-  danger: "border-destructive-border bg-card",
-  abnormal: "border-abnormal-border bg-card",
+  danger: "text-destructive font-semibold",
+  abnormal: "text-abnormal font-semibold",
 }
 
 interface KpiCardProps {
   label: string
   value: ReactNode
+  /** Small denominator after the value ("/42"). */
+  of?: ReactNode
   sub?: ReactNode
-  /** Colour of the big number. */
+  /** Colour of the sub-line — colour only when something needs attention. */
   tone?: Tone
-  /** Highlights the whole card (amber "Needs review", red "Overdue"). */
-  emphasis?: boolean
-  progress?: number
+  /** Visual on the right (sparkline bars, progress ring). */
+  visual?: ReactNode
   onClick?: () => void
   loading?: boolean
+  className?: string
+  /** @deprecated kept for older call sites; the design no longer tints whole cards. */
+  emphasis?: boolean
+  /** @deprecated use `visual`. */
+  progress?: number
 }
 
-/** KPI tile from the dashboard / inspections header (label, 32px number, sub-line). */
-export function KpiCard({ label, value, sub, tone = "default", emphasis, progress, onClick, loading }: KpiCardProps) {
+/** Metric card: 14px label, 40/700 metric, coloured sub-line, optional visual. */
+export function KpiCard({ label, value, of, sub, tone = "default", visual, onClick, loading, className }: KpiCardProps) {
   const Tag = onClick ? "button" : "div"
   return (
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "flex min-h-[120px] flex-col rounded-2xl border p-5 text-left shadow-[var(--shadow-card)] transition-colors",
-        emphasis ? CARD_TONE[tone] : "border-border bg-card",
-        onClick && "hover:border-border-strong focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none"
+        "flex min-h-[148px] flex-col rounded-2xl bg-card p-6 text-left shadow-[var(--shadow-card)] transition-shadow",
+        onClick && "hover:shadow-[var(--shadow-raised)] focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none",
+        className
       )}
     >
-      <span className="text-sm text-muted-foreground">{label}</span>
-      {loading ? (
-        <span className="mt-2 h-9 w-14 animate-pulse rounded-md bg-muted" />
-      ) : (
-        <span className={cn("mt-1 text-[32px] leading-10 font-semibold tabular-nums", VALUE_TONE[tone])}>{value}</span>
-      )}
-      {sub ? <span className="mt-1 text-xs text-muted-foreground">{sub}</span> : null}
-      {progress !== undefined ? <ProgressBar value={progress} tone="success" className="mt-auto pt-0" /> : null}
+      <span className="text-sm font-medium text-foreground/75">{label}</span>
+      <span className="mt-3 flex items-center justify-between gap-3">
+        {loading ? (
+          <span className="h-11 w-16 animate-pulse rounded-lg bg-muted" />
+        ) : (
+          <span className="text-metric text-foreground">
+            {value}
+            {of !== undefined ? <span className="text-2xl font-semibold text-muted-foreground">/{of}</span> : null}
+          </span>
+        )}
+        {visual}
+      </span>
+      {sub ? <span className={cn("mt-auto pt-3 text-[13px]", SUB_TONE[tone])}>{sub}</span> : null}
     </Tag>
   )
 }

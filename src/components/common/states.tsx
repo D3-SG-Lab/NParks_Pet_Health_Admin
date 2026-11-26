@@ -28,14 +28,14 @@ export function EmptyState({
     <div className={cn("mx-auto flex max-w-sm flex-col items-center gap-2 py-6 text-center", className)}>
       <span
         className={cn(
-          "mb-1 inline-flex size-12 items-center justify-center rounded-xl",
+          "mb-1 inline-flex size-14 items-center justify-center rounded-2xl",
           icon === "search" ? "bg-muted text-muted-foreground" : "bg-success-soft text-success"
         )}
       >
         <Icon className="size-6" aria-hidden />
       </span>
-      <p className="text-[15px] font-semibold text-foreground">{title}</p>
-      {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+      <p className="text-lg font-bold text-foreground">{title}</p>
+      {description ? <p className="text-[15px] text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
   )
@@ -55,7 +55,7 @@ export function ErrorState({
 }) {
   return (
     <div className={cn("mx-auto flex max-w-sm flex-col items-center gap-2 py-6 text-center", className)} role="alert">
-      <span className="mb-1 inline-flex size-12 items-center justify-center rounded-xl bg-destructive-soft text-destructive">
+      <span className="mb-1 inline-flex size-14 items-center justify-center rounded-2xl bg-destructive-soft text-destructive">
         <CloudOff className="size-6" aria-hidden />
       </span>
       <p className="text-[15px] font-semibold text-foreground">{title}</p>
@@ -92,7 +92,7 @@ export function AccessDenied({
   errorRef?: string
 }) {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center rounded-2xl border border-border bg-card p-8 shadow-[var(--shadow-card)]">
+    <div className="flex min-h-[60vh] items-center justify-center rounded-2xl bg-card p-8 shadow-[var(--shadow-card)]">
       <div className="flex max-w-md flex-col items-center gap-3 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-muted text-foreground">
           <Lock className="size-6" aria-hidden />
@@ -103,7 +103,7 @@ export function AccessDenied({
         </p>
         <div className="mt-2 flex flex-wrap justify-center gap-2">
           <Button asChild>
-            <Link href="/operations">Back to Operations</Link>
+            <Link href="/operations">Back to Today</Link>
           </Button>
           <Button variant="outline" asChild>
             <a href="mailto:aqc-admin@nparks.gov.sg?subject=Access%20request%20%E2%80%94%20AQC%20Animal%20Health">Request access</a>

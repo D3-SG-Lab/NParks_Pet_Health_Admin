@@ -7,6 +7,8 @@ import type { AuditEvent } from "@/types/domain"
 import { appendAudit, clone, delay, getDb, requirePermission, write } from "./core"
 
 export interface AuditQuery {
+  /** Free text: animal (kennel/name), case or entity reference, or user name. */
+  search?: string
   animal?: string // kennel code or name
   caseId?: string
   userId?: string // "all" | id | "system"
@@ -47,7 +49,20 @@ function filterEvents(q: AuditQuery): AuditEvent[] {
       db.animals.filter((a) => a.name.toLowerCase().includes(t) || a.kennelCode.toLowerCase().includes(t)).map((a) => a.id)
     )
   }
-  const out = db.audit.filter((e) => auditMatches(e, q, animalIds))
+  const text = q.search?.trim().toLowerCase()
+  const textAnimalIds = text
+    ? new Set(db.animals.filter((a) => a.name.toLowerCase().includes(text) || a.kennelCode.toLowerCase().includes(text)).map((a) => a.id))
+    : null
+  const out = db.audit.filter(
+    (e) =>
+      auditMatches(e, q, animalIds) &&
+      (!text ||
+        e.userName.toLowerCase().includes(text) ||
+        e.entityLabel.toLowerCase().includes(text) ||
+        e.entityId.toLowerCase().includes(text) ||
+        (e.caseId?.toLowerCase().includes(text) ?? false) ||
+        (e.animalId !== null && (textAnimalIds?.has(e.animalId) ?? false)))
+  )
   return q.sortDir === "asc" ? out : out.slice().reverse()
 }
 
@@ -85,6 +100,7 @@ export async function exportAudit(q: AuditQuery): Promise<AuditEvent[]> {
         format: "CSV",
         rows: rows.length,
         filters: {
+          search: q.search?.trim() || null,
           animal: q.animal || null,
           case: q.caseId || null,
           user: q.userId ?? "all",

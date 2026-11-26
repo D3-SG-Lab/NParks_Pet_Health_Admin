@@ -48,7 +48,7 @@ export function DatePicker({
           data-invalid={invalid || undefined}
           aria-label={ariaLabel}
           className={cn(
-            "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-left font-mono text-sm text-foreground shadow-[0_1px_1px_rgb(20_35_42/0.03)] outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:bg-muted data-invalid:border-destructive data-invalid:ring-3 data-invalid:ring-destructive/10",
+            "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-4 text-left font-mono text-sm text-foreground outline-none focus-visible:border-foreground/40 focus-visible:ring-3 focus-visible:ring-link/15 disabled:cursor-not-allowed disabled:bg-muted data-invalid:border-destructive data-invalid:ring-3 data-invalid:ring-destructive/10",
             !value && "font-sans text-muted-foreground",
             className
           )}
@@ -107,7 +107,7 @@ export function DateTimePicker({
         aria-label={ariaLabel ? `${ariaLabel} time` : "Time"}
         aria-invalid={invalid || undefined}
         onChange={(e) => onChange(`${date || toISODate(new Date())}T${e.target.value}:00`)}
-        className="h-10 w-full rounded-lg border border-input bg-card px-3 font-mono text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/15 aria-invalid:border-destructive"
+        className="h-11 w-full rounded-lg border border-input bg-card px-4 font-mono text-sm text-foreground outline-none focus-visible:border-foreground/40 focus-visible:ring-3 focus-visible:ring-link/15 aria-invalid:border-destructive"
       />
     </div>
   )

@@ -39,7 +39,10 @@ describe("dashboard service (BE-021)", () => {
       monitoringAction: "Recheck appetite PM",
     })
     await clearMonitoring("a-bella")
-    expect((await getDashboard()).rows.some((x) => x.animal.id === "a-bella")).toBe(false)
+    // Bella's AM check is overdue, so she stays on Today for that — but no longer with the monitoring follow-up.
+    const row = (await getDashboard()).rows.find((x) => x.animal.id === "a-bella")
+    expect(row?.assigneeId ?? null).toBeNull()
+    expect(row?.nextAction).toMatchObject({ label: "Complete AM check", tone: "danger" })
   })
 
   it("rejects follow-ups from roles without case permission", async () => {

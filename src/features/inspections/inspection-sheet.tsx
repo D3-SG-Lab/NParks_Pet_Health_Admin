@@ -84,11 +84,11 @@ function ChoiceChips({
             disabled={disabled}
             onClick={() => onChange(o.label)}
             className={cn(
-              "inline-flex h-8 items-center rounded-md border px-2.5 text-[13px] font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-primary/20 focus-visible:outline-none disabled:cursor-not-allowed",
-              selected && !o.abnormal && "border-primary bg-primary-soft text-primary",
-              selected && o.abnormal && "border-abnormal bg-abnormal-soft text-abnormal",
+              "inline-flex h-9 items-center rounded-full border px-3.5 text-[13px] font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-link/30 focus-visible:outline-none disabled:cursor-not-allowed",
+              selected && !o.abnormal && "border-primary bg-primary text-primary-foreground",
+              selected && o.abnormal && "border-abnormal-border bg-abnormal-soft text-abnormal",
               !selected &&
-                "border-border bg-card text-muted-foreground hover:border-border-strong hover:text-foreground disabled:hover:border-border"
+                "border-border-strong bg-card text-foreground/70 hover:bg-subtle hover:text-foreground disabled:opacity-60 disabled:hover:bg-card"
             )}
           >
             {o.label}
@@ -189,9 +189,9 @@ function InspectionFormBody({
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-6 sm:px-7">
         {form.existing ? (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-info-border bg-info-soft px-3.5 py-2.5 text-[13px] text-info">
+          <div className="mb-4 flex items-start gap-2 rounded-2xl bg-info-soft px-4 py-3 text-[13px] text-info">
             <History className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               Recorded {fmtTime(form.existing.at)}
@@ -201,7 +201,7 @@ function InspectionFormBody({
           </div>
         ) : null}
         {readOnly ? (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-border bg-subtle px-3.5 py-2.5 text-[13px] text-muted-foreground">
+          <div className="mb-4 flex items-start gap-2 rounded-2xl bg-muted px-4 py-3 text-[13px] text-muted-foreground">
             <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
             {form.readOnlyReason ?? `Read only — your role or kennel scope doesn’t include recording inspections for ${tile.kennel.code}.`}
           </div>
@@ -214,7 +214,7 @@ function InspectionFormBody({
             const abnormal = isAbnormal(meta, values.rows[i]?.value ?? "")
             return (
               <div key={`${meta.itemId}-${meta.label}`} className={cn(showSection ? "pt-4" : "pt-3", "pb-3")}>
-                {showSection ? <p className="eyebrow mb-3">{meta.section}</p> : null}
+                {showSection ? <p className="mb-3 text-[15px] font-bold text-foreground">{meta.section}</p> : null}
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <span id={labelId} className="text-sm font-semibold text-foreground">
                     {meta.label}
@@ -253,7 +253,7 @@ function InspectionFormBody({
 
         {hasOther ? (
           <div className="pt-4">
-            <p className="eyebrow mb-2">Other findings</p>
+            <p className="mb-2 text-[15px] font-bold text-foreground">Other findings</p>
             <Controller
               control={control}
               name="otherFindings"
@@ -274,7 +274,7 @@ function InspectionFormBody({
         ) : null}
       </div>
 
-      <div className="border-t border-border bg-card px-5 py-4">
+      <div className="border-t border-border px-6 py-5 sm:px-7">
         {save.error ? (
           <div className="mb-3">
             <FormError message={errorMessage(save.error)} />
@@ -329,14 +329,14 @@ export function InspectionSheet({
 
   return (
     <Sheet open={Boolean(tile)} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:sm:max-w-[520px]">
+      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 data-[side=right]:sm:max-w-[520px]">
         {animal && tile ? (
           <>
-            <div className="border-b border-border px-5 pt-5 pb-4">
+            <div className="px-6 pt-7 pb-4 sm:px-7">
               <div className="flex items-start gap-3 pr-8">
                 <AnimalAvatar name={animal.name} speciesId={animal.speciesId} />
                 <div className="min-w-0">
-                  <SheetTitle className="text-lg font-semibold">
+                  <SheetTitle>
                     {q.data?.existing ? "Inspection" : "Record inspection"} · {animal.name}
                   </SheetTitle>
                   <SheetDescription className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
@@ -354,13 +354,13 @@ export function InspectionSheet({
               </div>
               <Link
                 href={`/animals/${animal.id}`}
-                className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary hover:underline"
+                className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-link hover:underline"
               >
                 Open animal record <ExternalLink className="size-3.5" aria-hidden />
               </Link>
             </div>
             {!recordable ? (
-              <div className="p-5 text-sm text-muted-foreground">
+              <div className="px-7 py-5 text-sm text-muted-foreground">
                 {animal.stayStatus === "arriving"
                   ? "Daily inspections start once the arrival exam is completed."
                   : "Released animals are no longer inspected."}
@@ -368,7 +368,7 @@ export function InspectionSheet({
             ) : q.isPending ? (
               <PanelSkeleton lines={8} />
             ) : q.isError ? (
-              <div className="p-5">
+              <div className="px-7 py-5">
                 <QueryError error={q.error} onRetry={() => q.refetch()} title="Couldn’t load the checklist" />
               </div>
             ) : (
