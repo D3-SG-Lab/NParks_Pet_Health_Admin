@@ -22,7 +22,7 @@ import { usePermission, useUser } from "@/hooks/use-session"
 import { currentSession, todayISO } from "@/lib/clock"
 import { fmtTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { isApiMode } from "@/services/api/config"
+import { aiRoutingUnavailable, isApiMode } from "@/services/api/config"
 import { getDashboard, type UnwellFilter, type UnwellRow } from "@/services/dashboard"
 import { listDueToday } from "@/services/medication"
 import { listReviewQueue, type QueueItem } from "@/services/observations"
@@ -183,7 +183,8 @@ export function OperationsDashboard() {
   const now = useNow()
   const canCases = usePermission("cases")
   const canArrive = usePermission("arrival")
-  const canTriage = usePermission("triage")
+  // The review card needs the AI routing endpoints; hide it while they're switched off.
+  const canTriage = usePermission("triage") && !aiRoutingUnavailable()
   const live = isApiMode()
 
   const q = useQuery({ queryKey: ["dashboard"], queryFn: getDashboard })

@@ -7,7 +7,7 @@ import type { AiSummary, Animal, HealthCase } from "@/types/domain"
 import { addFollowUpRecord } from "./cases"
 import { appendAudit, canSeeAnimal, clone, currentUser, delay, getDb, notify, requirePermission, userName, write } from "./core"
 import { activeCases, animalAiSummary, caseNextAction, checkInfo, speciesName, type NextAction } from "./derive"
-import { isApiMode } from "./api/config"
+import { aiRoutingUnavailable, isApiMode } from "./api/config"
 import { countStaying } from "./remote/animals"
 import { getLiveDashboard } from "./remote/dashboard"
 import { caseCounts, listCaseAssignees } from "./remote/cases"
@@ -365,7 +365,7 @@ export async function getNavCounts(): Promise<{ animals: number; cases: number; 
     const [animalCount, cases, queue] = await Promise.all([
       countStaying().catch(() => 0),
       caseCounts().catch(() => ({ open: 0 })),
-      liveReviewQueue("oldest").catch(() => ({ items: [] })),
+      aiRoutingUnavailable() ? { items: [] } : liveReviewQueue("oldest").catch(() => ({ items: [] })),
     ])
     return { animals: animalCount, cases: cases.open, review: queue.items.length }
   }

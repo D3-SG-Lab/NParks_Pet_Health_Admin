@@ -601,8 +601,9 @@ route("GET", "/api/v1/master-data/vet-specialisations", ANY, ({ query }) => ({
 
 // Animal stays & reference data (AqcStaff)
 route("POST", "/api/v1/animals", STAFF, ({ body, claims }) => {
-  const missing = requireFields(body, ["name", "species", "microchip", "kennelId", "countryCode", "arrivalDate"])
+  const missing = requireFields(body, ["name", "species", "microchip", "kennelId", "countryCode", "arrivalDate", "releaseDate"])
   if (missing) return missing
+  if (body.releaseDate <= body.arrivalDate) return err(400, "releaseDate must be after arrivalDate.")
   if (!["Dog", "Cat", "Other"].includes(body.species)) return err(400, "species must be 'Dog', 'Cat' or 'Other'.")
   const k = kennels.find((x) => x.id === Number(body.kennelId))
   if (!k) return err(400, "Kennel not found.")
@@ -624,7 +625,7 @@ route("POST", "/api/v1/animals", STAFF, ({ body, claims }) => {
     microchip: body.microchip,
     dateOfBirth: body.dateOfBirth ?? null,
     arrivalDate: body.arrivalDate,
-    releaseDate: null,
+    releaseDate: body.releaseDate,
     status: "active-monitoring",
     createdBy: Number(claims.sub),
     createdAt: now,

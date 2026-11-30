@@ -408,6 +408,9 @@ export async function createArrival(input: ArrivalInput): Promise<Animal> {
   const kennels = await referenceApi.kennels(true)
   const kennel = kennels.find((k) => k.code === input.kennelCode)
   if (!kennel) throw new ApiError("VALIDATION", "Pick a kennel.", "kennelCode")
+  const arrivalDate = input.arrivalDate || todayISO()
+  if (!input.releaseDate) throw new ApiError("VALIDATION", "Enter the planned release date.", "releaseDate")
+  if (input.releaseDate <= arrivalDate) throw new ApiError("VALIDATION", "Release date must be after the arrival date.", "releaseDate")
   try {
     const dto = await animalsApi.create({
       name: input.name.trim(),
@@ -417,13 +420,15 @@ export async function createArrival(input: ArrivalInput): Promise<Animal> {
       countryCode: input.origin,
       microchip,
       dateOfBirth: input.dateOfBirth || null,
-      arrivalDate: input.arrivalDate || todayISO(),
+      arrivalDate,
+      releaseDate: input.releaseDate,
     })
     return toAnimal(dto, false)
   } catch (e) {
     // 409 "An active stay already exists for this microchip."
     if (isApiError(e) && e.status === 409) throw new ApiError("CONFLICT", e.message, "microchip", 409)
     if (isApiError(e) && e.field === "countryCode") throw new ApiError("VALIDATION", e.message, "origin", e.status)
+    if (isApiError(e) && e.field === "releaseDate") throw new ApiError("VALIDATION", e.message, "releaseDate", e.status)
     if (isApiError(e) && e.field === "kennelId") throw new ApiError("VALIDATION", e.message, "kennelCode", e.status)
     throw e
   }

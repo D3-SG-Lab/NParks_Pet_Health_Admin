@@ -44,3 +44,17 @@ export const OIDC_PROVIDER: Record<IdentityProvider, "singpass" | "corppass"> = 
 
 /** Path of the OIDC redirect page; the full URL must be registered with the IdP. */
 export const OIDC_CALLBACK_PATH = "/auth/callback"
+
+/**
+ * AI routing on the real API: `GET /observations/review-queue`, `GET /observations/{id}/ai-result`
+ * and `POST /observations/{id}/route`. The backend hasn't finished these yet, so they are off
+ * unless NEXT_PUBLIC_ENABLE_AI_ROUTING=true. While off, API mode makes none of these calls: the
+ * Review screen shows a "not connected yet" notice and the review counts are left out. Demo mode
+ * (no API base URL) keeps the full review flow on the in-browser data.
+ */
+export const AI_ROUTING_ENABLED = process.env.NEXT_PUBLIC_ENABLE_AI_ROUTING === "true"
+
+/** True in API mode while the AI routing endpoints are switched off. */
+export function aiRoutingUnavailable(): boolean {
+  return isApiMode() && !AI_ROUTING_ENABLED
+}

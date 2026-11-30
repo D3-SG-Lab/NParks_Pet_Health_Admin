@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, Search } from "lucide-react"
+import { ArrowRight, Search, Sparkles } from "lucide-react"
 
 import { AnimalAvatar } from "@/components/common/avatars"
 import { EvidenceViewer, MediaThumb } from "@/components/common/evidence"
@@ -21,7 +21,7 @@ import { errorMessage, isApiError } from "@/lib/errors"
 import { fmtAge, fmtShortDateTime } from "@/lib/format"
 import { useServiceMutation } from "@/lib/query"
 import { cn } from "@/lib/utils"
-import { isApiMode } from "@/services/api/config"
+import { aiRoutingUnavailable, isApiMode } from "@/services/api/config"
 import type { ClinicalSystem } from "@/services/api/types"
 import {
   caseOptionsForAnimal,
@@ -438,7 +438,32 @@ function ReviewQueue() {
 export function ReviewScreen() {
   return (
     <RequirePermission permission="triage" page="Review">
-      <ReviewQueue />
+      {aiRoutingUnavailable() ? <RoutingNotConnected /> : <ReviewQueue />}
     </RequirePermission>
+  )
+}
+
+/** API mode while the AI routing endpoints are switched off (NEXT_PUBLIC_ENABLE_AI_ROUTING). */
+function RoutingNotConnected() {
+  return (
+    <div className="mx-auto max-w-[860px] space-y-7">
+      <div>
+        <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">Review · AI couldn’t match these</p>
+        <h1 className="sm:text-page-title text-[28px] leading-9 font-bold tracking-[-0.02em]">Review</h1>
+      </div>
+      <Panel className="flex flex-col items-center px-8 py-12 text-center">
+        <span className="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-info-soft text-info" aria-hidden>
+          <Sparkles className="size-5" />
+        </span>
+        <p className="text-lg font-semibold">AI routing isn’t connected yet</p>
+        <p className="mt-1.5 max-w-md text-[15px] text-muted-foreground">
+          The review queue opens here once the API’s AI routing endpoints are ready. Observations are still saved and show on each animal’s
+          timeline.
+        </p>
+        <Button variant="outline" asChild className="mt-6">
+          <Link href="/operations">Back to Today</Link>
+        </Button>
+      </Panel>
+    </div>
   )
 }

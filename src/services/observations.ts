@@ -24,7 +24,7 @@ import {
   write,
 } from "./core"
 import { activeCases, speciesName } from "./derive"
-import { isApiMode } from "./api/config"
+import { aiRoutingUnavailable, isApiMode } from "./api/config"
 import * as remote from "./remote/observations"
 import { invalidateLiveHealth } from "./remote/health"
 import * as triage from "./remote/triage"
@@ -380,9 +380,12 @@ function animalLite(db: Db, a: Animal): QueueCandidate["animal"] {
   return a
 }
 
+const AI_ROUTING_OFF = () => new ApiError("SERVER", "AI routing isn’t connected to the API yet.", undefined, 501)
+
 export async function listReviewQueue(
   sort: QueueSort = "oldest"
 ): Promise<{ items: QueueItem[]; triagedToday: number; notices?: string[] }> {
+  if (aiRoutingUnavailable()) return { items: [], triagedToday: 0 }
   if (isApiMode()) return triage.listReviewQueue(sort)
   await delay()
   const db = getDb()
@@ -438,6 +441,7 @@ export async function listReviewQueue(
 
 /** AI match, suggestion and signs for one queue item. */
 export async function getTriageInfo(item: QueueItem): Promise<TriageInfo> {
+  if (aiRoutingUnavailable()) throw AI_ROUTING_OFF()
   if (isApiMode()) return triage.getTriageInfo(item)
   await delay(60)
   const ai = item.observation.ai
@@ -467,6 +471,7 @@ export async function caseOptionsForAnimal(animalId: string): Promise<{ open: Qu
 }
 
 export async function triageObservation(observationId: string, decision: RoutingDecision): Promise<{ caseId: string | null }> {
+  if (aiRoutingUnavailable()) throw AI_ROUTING_OFF()
   if (isApiMode()) {
     const res = await triage.routeObservation(observationId, {
       animalId: decision.animalId,

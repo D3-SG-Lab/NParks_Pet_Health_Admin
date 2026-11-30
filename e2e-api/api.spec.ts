@@ -35,6 +35,15 @@ const dialog = (page: Page) => page.getByRole("alertdialog").or(page.getByRole("
 
 test.describe.configure({ mode: "serial" })
 
+/** Records calls to the AI routing endpoints (review queue, AI result, route), which are off by default. */
+function trackAiRouting(page: Page): string[] {
+  const hits: string[] = []
+  page.on("request", (r) => {
+    if (/\/observations\/(review-queue|\d+\/(ai-result|route))$/.test(new URL(r.url()).pathname)) hits.push(r.url())
+  })
+  return hits
+}
+
 test("dev sign-in reads identity from the token; mock-only screens are labelled", async ({ page }) => {
   const body = await sent(page, "POST", /^\/auth\/dev-token$/, () => devLogin(page))
   expect(body).toEqual({ userId: 1, userType: "aqc_staff", aqcStaffRole: "officer" })
@@ -100,6 +109,12 @@ async function fillArrival(
   await expect(page.getByLabel("Breed")).toHaveCount(0)
   await page.getByRole("button", { name: /Continue: kennel/ }).click()
   await page.getByRole("radio", { name: v.kennel }).first().click()
+  // Planned release is required: Continue shows the error until a date is picked.
+  await page.getByRole("button", { name: /Continue: confirm/ }).click()
+  await expect(page.getByText("Enter the planned release date.")).toBeVisible()
+  await page.getByRole("button", { name: "Release date" }).click()
+  await page.getByRole("button", { name: /next month/i }).click()
+  await page.getByRole("gridcell", { name: "15" }).getByRole("button").click()
   await page.getByRole("button", { name: /Continue: confirm/ }).click()
 }
 
@@ -123,6 +138,8 @@ test("new arrival posts the stay, then the exam (with server draft)", async ({ p
     microchip: "900111222333444",
   })
   expect(stay.arrivalDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(stay.releaseDate).toMatch(/^\d{4}-\d{2}-15$/)
+  expect(String(stay.releaseDate) > String(stay.arrivalDate)).toBe(true)
   expect(stay.dateOfBirth).toBeNull()
   await page.waitForURL(/animal=\d+/)
 
@@ -190,14 +207,14 @@ test("medication: due list from the API, dose recorded for the pending slot", as
   await expect(page.getByRole("button", { name: /Record dose · Ear drops/ })).toHaveCount(0)
 })
 
-test("Today: rows and KPIs from GET /cases and the review queue; assign adds a follow-up (PATCH /cases)", async ({ page }) => {
+test("Today: rows and KPIs from GET /cases; assign adds a follow-up (PATCH /cases)", async ({ page }) => {
+  const routing = trackAiRouting(page)
   const cases = page.waitForRequest((r) => r.method() === "GET" && r.url().endsWith(`${API}/cases`))
-  const queue = page.waitForRequest((r) => r.url().endsWith(`${API}/observations/review-queue`))
   await devLogin(page)
-  await Promise.all([cases, queue])
-  await expect(page.getByRole("heading", { name: "Needs your review" })).toBeVisible()
-  await expect(page.getByText("“Mochi scratching left ear, head shaking”")).toBeVisible()
+  await cases
   await expect(page.getByText("Soft stool, reduced appetite")).toBeVisible()
+  // AI routing is switched off by default: no review card and no review-queue call.
+  await expect(page.getByRole("heading", { name: "Needs your review" })).toHaveCount(0)
   await page.getByRole("button", { name: "Assign follow-up for Buddy" }).click()
   await dialog(page).locator("#fu-action").fill("Weigh before PM feed")
   await dialog(page).getByRole("combobox", { name: "Assign to" }).click()
@@ -209,6 +226,7 @@ test("Today: rows and KPIs from GET /cases and the review queue; assign adds a f
   expect((patch.followUps as Record<string, unknown>[])[2]).toMatchObject({ id: null, text: "Weigh before PM feed", done: false })
   expect(patch.assigneeId).toBeUndefined()
   await expect(page.getByText(/Follow-up assigned to Officer Jane/)).toBeVisible()
+  expect(routing).toEqual([])
 })
 
 test("cases: list, detail, reassign, tick a follow-up and close through the case endpoints", async ({ page }) => {
@@ -241,38 +259,12 @@ test("cases: list, detail, reassign, tick a follow-up and close through the case
   await expect(page.getByRole("button", { name: "Add follow-up" })).toHaveCount(0)
 })
 
-test("review: AI result drives the suggestion; routing posts to /observations/{id}/route", async ({ page }) => {
+test("review: AI routing switched off shows a notice and calls none of its endpoints", async ({ page }) => {
+  const routing = trackAiRouting(page)
   await devLogin(page)
-  const ai = page.waitForRequest((r) => r.url().endsWith(`${API}/observations/900/ai-result`))
   await page.goto("/review")
-  await ai
-  await expect(page.getByRole("heading", { name: "1 of 2" })).toBeVisible()
-  await expect(page.getByText("“Mochi scratching left ear, head shaking”")).toBeVisible()
-  await expect(page.getByRole("radio", { name: /Mochi · KC2-1.*62%/ })).toBeVisible()
-  await expect(page.getByText("Ear scratching and head shaking suggest an ear problem.")).toBeVisible()
-  await expect(page.getByRole("radio", { name: "New case" })).toHaveAttribute("aria-checked", "true")
-  const route = await sent(page, "POST", /^\/observations\/900\/route$/, () => page.getByRole("button", { name: /Confirm & next/ }).click())
-  expect(route).toEqual({
-    action: "new-case",
-    stayId: 2,
-    caseId: null,
-    finding: "Mochi scratching left ear, head shaking",
-    clinicalSystem: "Ears",
-    confirmedSigns: ["ear-scratching", "head-shaking"],
-  })
-  await expect(page.getByText(/Routed to C-2026-0143/)).toBeVisible()
-
-  // Second item has no animal and no AI result: search one, then timeline only.
-  await expect(page.getByText("“Small brown dog in KC2 corner run scratching ear”")).toBeVisible()
-  await expect(page.getByText(/couldn’t suggest an animal/)).toBeVisible()
-  await page.getByLabel("Search another animal").fill("Buddy")
-  await page.getByRole("button", { name: /Buddy · KC1-2/ }).click()
-  await page.getByRole("radio", { name: "Timeline only" }).click()
-  const second = await sent(page, "POST", /^\/observations\/901\/route$/, () =>
-    page.getByRole("button", { name: /Confirm & next/ }).click()
-  )
-  expect(second).toMatchObject({ action: "timeline-only", stayId: 1, caseId: null, finding: null, clinicalSystem: null })
-  await expect(page.getByRole("heading", { name: "All caught up" })).toBeVisible()
+  await expect(page.getByText("AI routing isn’t connected yet")).toBeVisible()
+  expect(routing).toEqual([])
 })
 
 test("release patches the stay status with today's date", async ({ page }) => {

@@ -16,6 +16,7 @@ import type { CheckInfo } from "../derive"
 import { listCases } from "./cases"
 import { findingsText, loadLiveHealth } from "./health"
 import { checkFromInspections, toAnimal } from "./mappers"
+import { aiRoutingUnavailable } from "../api/config"
 import { listReviewQueue } from "./triage"
 
 export type LiveCounts = DashboardData["counts"]
@@ -92,10 +93,13 @@ export async function getLiveDashboard(): Promise<LiveDashboard> {
       (r) => ({ ok: true as const, items: r.items }),
       () => ({ ok: false as const, items: [] })
     ),
-    listReviewQueue("oldest").then(
-      (r) => ({ ok: true as const, count: r.items.length }),
-      () => ({ ok: false as const, count: 0 })
-    ),
+    // AI routing endpoints switched off: skip the queue (no count, no error notice).
+    aiRoutingUnavailable()
+      ? { ok: true as const, count: 0 }
+      : listReviewQueue("oldest").then(
+          (r) => ({ ok: true as const, count: r.items.length }),
+          () => ({ ok: false as const, count: 0 })
+        ),
   ])
   const staying = health.animals.map((h) => h.stay)
   let sessionDone = 0

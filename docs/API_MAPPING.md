@@ -149,7 +149,7 @@ Sections 1–4 are the mapping made before implementation. **Section 5 records w
 ## 4. Endpoint dependencies
 
 - Every non-auth call needs a token from `/auth/callback`, `/auth/dev-token` or `/auth/refresh`.
-- Arrival: `GET /kennels` + `GET /countries` → `POST /animals` → (`POST /media/presign` + PUT) → `POST /animals/{id}/exam`; `DELETE /arrival-draft` after submit.
+- Arrival: `GET /kennels` + `GET /countries` → `POST /animals` (body adds `releaseDate`, the planned release, required and after `arrivalDate` — confirmed by the backend team 2026-11-30; the Postman collection doesn't show it yet) → (`POST /media/presign` + PUT) → `POST /animals/{id}/exam`; `DELETE /arrival-draft` after submit.
 - Observation: `POST /media/presign` + PUT → `POST /observations` → poll `GET /observations/{id}`.
 - Medication: `GET /medication/animals?date` → `GET /animals/{id}/medication?date` → `POST /medication/administrations` (uses `scheduleId` + `slot` from the day response).
 - Inspection board: `GET /animals?status=staying` → `GET /animals/{id}/inspections?date` per animal.
@@ -253,6 +253,8 @@ The collection (`../docs/NParksPetHealth_API.postman_collection.json`, 2026-11-2
 
 ### New endpoints → screens
 
+> **AI routing is switched off (2026-11-30).** The backend hasn't finished the three routing endpoints below, so the app calls none of them unless `NEXT_PUBLIC_ENABLE_AI_ROUTING=true`. While off, in API mode: `/review` shows an "AI routing isn't connected yet" notice, the Today "Needs your review" card is hidden and the Review nav badge isn't requested (`aiRoutingUnavailable()` in `src/services/api/config.ts`). Observation submission (`POST /observations`) is unaffected. Demo mode keeps the full review flow. The routing code (`src/services/remote/triage.ts`), its unit tests and the contract mock routes stay in place for when the flag is turned on.
+
 | Endpoint                                             | Client (`api-client.ts`)      | Used by                                                                                                                                                                                                      |
 | ---------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /observations/review-queue`                     | `observationsApi.reviewQueue` | Review (`/review`), Today "Needs your review" card, Review nav badge, Needs review KPI                                                                                                                       |
@@ -281,6 +283,6 @@ Audit log; medication schedules (create/edit/stop) and administration log; check
 
 ### Verification
 
-- Contract mock (`mock-api/server.mjs`) implements all 10 new routes; `npm run test:e2e:api` → **17/17 passed**, asserting the exact bodies of `PATCH /cases`, `POST /cases/{id}/close`, `POST /observations/{id}/route` (new-case and timeline-only) and the calls to timeline, summary, ai-result and recent-animals.
+- Contract mock (`mock-api/server.mjs`) implements all 10 new routes; `npm run test:e2e:api` runs with AI routing off: it asserts the exact bodies of `PATCH /cases` and `POST /cases/{id}/close`, the calls to timeline, summary and recent-animals, and that no routing endpoint is called. `routeObservation` request bodies are covered by unit tests (`src/services/remote/cases-triage.test.ts`).
 - Unit tests `src/services/remote/cases-triage.test.ts` (13) cover the mappers and request bodies.
 - Live dev API (read-only GET probe, 2026-11-26): `/cases` 200 `[]`, `/observations/review-queue` 200 `[]`, `/me/recent-animals` 200, `/animals/{id}/timeline` 200, `/animals/{id}/summary` 204, unknown case/observation 404 with `{ error }`.

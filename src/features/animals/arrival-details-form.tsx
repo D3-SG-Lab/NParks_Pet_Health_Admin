@@ -56,6 +56,9 @@ const schema = z
       if (!v.arrivalDate) ctx.addIssue({ code: "custom", path: ["arrivalDate"], message: "Enter the arrival date." })
       else if (v.arrivalDate > today)
         ctx.addIssue({ code: "custom", path: ["arrivalDate"], message: "Arrival date can’t be in the future." })
+      if (!v.releaseDate) ctx.addIssue({ code: "custom", path: ["releaseDate"], message: "Enter the planned release date." })
+      else if (v.arrivalDate && v.releaseDate <= v.arrivalDate)
+        ctx.addIssue({ code: "custom", path: ["releaseDate"], message: "Release date must be after the arrival date." })
       return
     }
     if (!v.releaseDate) ctx.addIssue({ code: "custom", path: ["releaseDate"], message: "Enter the release date." })
@@ -406,23 +409,26 @@ export function ArrivalDetailsForm({
                 )}
               />
             </Field>
-          ) : (
-            <Field label="Planned release" error={e.releaseDate?.message} hint="Defaults to the species’ standard stay.">
-              <Controller
-                control={form.control}
-                name="releaseDate"
-                render={({ field }) => (
-                  <DatePicker
-                    value={field.value}
-                    onChange={field.onChange}
-                    min={addDays(todayISO(), 1)}
-                    invalid={Boolean(e.releaseDate)}
-                    ariaLabel="Release date"
-                  />
-                )}
-              />
-            </Field>
-          )}
+          ) : null}
+          <Field
+            label="Planned release"
+            error={e.releaseDate?.message}
+            hint={API ? "Must be after the arrival date." : "Defaults to the species’ standard stay."}
+          >
+            <Controller
+              control={form.control}
+              name="releaseDate"
+              render={({ field }) => (
+                <DatePicker
+                  value={field.value}
+                  onChange={field.onChange}
+                  min={addDays(API && values.arrivalDate ? values.arrivalDate : todayISO(), 1)}
+                  invalid={Boolean(e.releaseDate)}
+                  ariaLabel="Release date"
+                />
+              )}
+            />
+          </Field>
         </div>
       </section>
 
@@ -438,9 +444,8 @@ export function ArrivalDetailsForm({
             ["Arriving from", countryName, 1],
             ...(API ? [] : [["Breed", values.breed || "—", 1] as const]),
             ["Kennel", kennel ? `${kennel.code} · ${API ? kennel.blockCode : kennel.type}` : values.kennelCode || "—", 2],
-            API
-              ? ["Arrival date", values.arrivalDate ? fmtDate(values.arrivalDate) : "—", 2]
-              : ["Planned release", values.releaseDate ? fmtDate(values.releaseDate) : "—", 2],
+            ...(API ? [["Arrival date", values.arrivalDate ? fmtDate(values.arrivalDate) : "—", 1] as const] : []),
+            ["Planned release", values.releaseDate ? fmtDate(values.releaseDate) : "—", API ? 1 : 2],
           ].map(([label, value, s]) => (
             <div key={String(label)} className="flex items-baseline justify-between gap-3 border-b border-border pb-3">
               <dt className="text-muted-foreground">{label}</dt>

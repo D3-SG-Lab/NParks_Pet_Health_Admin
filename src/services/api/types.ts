@@ -188,6 +188,8 @@ export interface CreateAnimalStayRequest {
   microchip: string
   dateOfBirth: IsoDate | null
   arrivalDate: IsoDate
+  /** Planned release date; must be after `arrivalDate`. */
+  releaseDate: IsoDate
 }
 
 export interface UpdateStayStatusRequest {
