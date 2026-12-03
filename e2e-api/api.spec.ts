@@ -35,7 +35,7 @@ const dialog = (page: Page) => page.getByRole("alertdialog").or(page.getByRole("
 
 test.describe.configure({ mode: "serial" })
 
-/** Records calls to the AI routing endpoints (review queue, AI result, route), which are off by default. */
+/** Records calls to the AI routing endpoints (review queue, AI result, route); the default demo mode must make none. */
 function trackAiRouting(page: Page): string[] {
   const hits: string[] = []
   page.on("request", (r) => {
@@ -213,8 +213,9 @@ test("Today: rows and KPIs from GET /cases; assign adds a follow-up (PATCH /case
   await devLogin(page)
   await cases
   await expect(page.getByText("Soft stool, reduced appetite")).toBeVisible()
-  // AI routing is switched off by default: no review card and no review-queue call.
-  await expect(page.getByRole("heading", { name: "Needs your review" })).toHaveCount(0)
+  // AI routing runs on demo data by default: the review card shows, labelled, with no review-queue call.
+  await expect(page.getByRole("heading", { name: "Needs your review" })).toBeVisible()
+  await expect(page.getByText("Demo AI data")).toBeVisible()
   await page.getByRole("button", { name: "Assign follow-up for Buddy" }).click()
   await dialog(page).locator("#fu-action").fill("Weigh before PM feed")
   await dialog(page).getByRole("combobox", { name: "Assign to" }).click()
@@ -259,11 +260,18 @@ test("cases: list, detail, reassign, tick a follow-up and close through the case
   await expect(page.getByRole("button", { name: "Add follow-up" })).toHaveCount(0)
 })
 
-test("review: AI routing switched off shows a notice and calls none of its endpoints", async ({ page }) => {
+test("review: demo AI data runs the review flow without calling the AI routing endpoints", async ({ page }) => {
   const routing = trackAiRouting(page)
   await devLogin(page)
   await page.goto("/review")
-  await expect(page.getByText("AI routing isn’t connected yet")).toBeVisible()
+  await expect(page.getByText(/Demo AI data\./)).toBeVisible()
+  await expect(page.getByRole("heading", { name: /^1 of \d+$/ })).toBeVisible()
+  // Oldest demo item: the AI produced no result, so pick the route by hand.
+  await expect(page.getByText("Vomited once after lunch, seems bright now.")).toBeVisible()
+  await page.getByRole("radio", { name: "Timeline only" }).click()
+  await page.getByRole("button", { name: /Confirm & next/ }).click()
+  await expect(page.getByText("Added to the timeline")).toBeVisible()
+  await expect(page.getByRole("heading", { name: /^2 of \d+$/ })).toBeVisible()
   expect(routing).toEqual([])
 })
 

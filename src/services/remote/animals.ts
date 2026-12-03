@@ -8,7 +8,8 @@ import { addDays, fromUtc, nowISO, stayProgress, todayISO } from "@/lib/clock"
 import { ApiError, isApiError } from "@/lib/errors"
 import type { Animal, AnimalHealthStatus, Kennel } from "@/types/domain"
 
-import { animalsApi, examApi, inspectionsApi, medicationApi, observationsApi, referenceApi, timelineApi } from "../api/api-client"
+import { animalsApi, examApi, inspectionsApi, observationsApi, referenceApi, timelineApi } from "../api/api-client"
+import { medicationApi } from "./demo/medication-api"
 import type { AnimalStayDto, ArrivalExamDto, ExamDraft, MentationDto, StayStatusDto, TimelineEntryDto } from "../api/types"
 import { casesForAnimal } from "./cases"
 import type {

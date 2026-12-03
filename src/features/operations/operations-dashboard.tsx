@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowRight, ChevronRight, Plus, UserPlus } from "lucide-react"
 
-import { ApiNotices } from "@/components/common/api-banners"
+import { ApiNotices, DemoDataSummary } from "@/components/common/api-banners"
 import { AnimalAvatar } from "@/components/common/avatars"
 import { FilterChips } from "@/components/common/filters"
 import { KpiCard } from "@/components/common/kpi-card"
@@ -22,7 +22,7 @@ import { usePermission, useUser } from "@/hooks/use-session"
 import { currentSession, todayISO } from "@/lib/clock"
 import { fmtTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { aiRoutingUnavailable, isApiMode } from "@/services/api/config"
+import { aiRoutingDemo, aiRoutingUnavailable, isApiMode } from "@/services/api/config"
 import { getDashboard, type UnwellFilter, type UnwellRow } from "@/services/dashboard"
 import { listDueToday } from "@/services/medication"
 import { listReviewQueue, type QueueItem } from "@/services/observations"
@@ -72,7 +72,7 @@ function ReviewCard({ items, total, loading }: { items: QueueItem[]; total: numb
           <span className="size-2.5 rounded-full bg-[#f0a42b]" aria-hidden />
           Needs your review
         </h2>
-        <span className="text-[13px] text-white/60">AI couldn’t match these</span>
+        <span className="text-[13px] text-white/60">{aiRoutingDemo() ? "Demo AI data" : "AI couldn’t match these"}</span>
       </div>
       {loading ? (
         <Skeleton className="mt-4 h-14 w-12 bg-white/10" />
@@ -226,6 +226,7 @@ export function OperationsDashboard() {
         </div>
       </div>
 
+      <DemoDataSummary />
       <ApiNotices notices={q.data?.notices} />
 
       {q.isError ? (

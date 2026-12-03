@@ -6,7 +6,7 @@
 import { fromUtc, nowISO, parseLocal, todayISO, toISODateTime } from "@/lib/clock"
 import type { Animal, MedicationAdministration } from "@/types/domain"
 
-import { medicationApi } from "../api/api-client"
+import { medicationApi } from "./demo/medication-api"
 import type { DoseSlotDto, MedicationAnimalDto } from "../api/types"
 import type { MedicationCardItem } from "../animals"
 import type { TimelineEntry } from "../derive"

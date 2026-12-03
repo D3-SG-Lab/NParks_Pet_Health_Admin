@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowRight, Search, Sparkles } from "lucide-react"
 
+import { DemoDataBanner } from "@/components/common/api-banners"
 import { AnimalAvatar } from "@/components/common/avatars"
 import { EvidenceViewer, MediaThumb } from "@/components/common/evidence"
 import { EmptyState, PanelSkeleton, QueryError } from "@/components/common/states"
@@ -396,6 +397,8 @@ function ReviewQueue() {
         ) : null}
       </div>
 
+      <DemoDataBanner area="review" />
+
       {q.isError ? (
         <Panel>
           <QueryError error={q.error} onRetry={() => q.refetch()} title="Couldn’t load the review queue" />
@@ -443,7 +446,7 @@ export function ReviewScreen() {
   )
 }
 
-/** API mode while the AI routing endpoints are switched off (NEXT_PUBLIC_ENABLE_AI_ROUTING). */
+/** API mode while the AI routing endpoints are switched off (NEXT_PUBLIC_AI_ROUTING=off). */
 function RoutingNotConnected() {
   return (
     <div className="mx-auto max-w-[860px] space-y-7">

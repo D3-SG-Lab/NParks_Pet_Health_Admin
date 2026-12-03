@@ -13,13 +13,24 @@ import { stayProgress, todayISO, toISODateTime } from "@/lib/clock"
 import { ApiError } from "@/lib/errors"
 import type { AiSummary, CaseStatus, CloseReason, FollowUp, HealthCase, MediaRef } from "@/types/domain"
 
-import { casesApi } from "../api/api-client"
+import { casesApi as liveCasesApi } from "../api/api-client"
+import { isDemoData } from "../api/config"
 import type { CaseDetailDto, CaseEventDto, CaseFollowUpDto, CaseListItemDto, HealthCaseDto } from "../api/types"
 import type { CaseDetail, CaseFilter, CaseListItem, FollowUpInput, LinkedEvent } from "../cases"
 import type { NextAction } from "../derive"
 import { getSessionUserId } from "@/stores/session-store"
 import { staffRef } from "./mappers"
+import { demoCasesApi } from "./demo/cases"
 import { toAnimalFromMedication } from "./medication"
+
+/** The case endpoints, or their local demo stand-in (NEXT_PUBLIC_CASES_DATA=demo). */
+const api = () => (isDemoData("cases") ? demoCasesApi : liveCasesApi)
+const casesApi: typeof liveCasesApi = {
+  list: () => api().list(),
+  get: (id) => api().get(id),
+  patch: (id, body) => api().patch(id, body),
+  close: (id, body) => api().close(id, body),
+}
 
 /** The signed-in AQC staff member as a "staff-<id>" ref (session ids look like "api-aqc_staff-5"). */
 export function myStaffRef(): string | null {
@@ -265,7 +276,8 @@ export async function listCaseAssignees(selfName: string): Promise<{ id: string;
   if (me) out.set(me, { id: me, name: `${selfName} (you)`, role: "" })
   try {
     for (const d of await casesApi.list()) {
-      if (d.assignee) out.set(staffRef(d.assignee.id), { id: staffRef(d.assignee.id), name: d.assignee.name, role: d.assignee.role })
+      const id = staffRef(d.assignee?.id)
+      if (d.assignee && id !== me) out.set(id, { id, name: d.assignee.name, role: d.assignee.role })
     }
   } catch {
     // Assigning still works for "you" when the list can't be loaded.

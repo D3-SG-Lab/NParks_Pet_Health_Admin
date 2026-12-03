@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Download, Ellipsis } from "lucide-react"
 
-import { MockDataBanner } from "@/components/common/api-banners"
+import { DemoDataBanner, MockDataBanner } from "@/components/common/api-banners"
 import { PageTabs } from "@/components/common/filters"
 import { PageHeader } from "@/components/common/page-header"
 import { Button } from "@/components/ui/button"
@@ -100,7 +100,11 @@ export function MedicationScreen() {
         ]}
       />
       <div role="tabpanel" className="space-y-4">
-        {tab === "due" ? null : <MockDataBanner what="Medication schedules and the administration history" />}
+        {tab === "due" ? (
+          <DemoDataBanner area="medication" />
+        ) : (
+          <MockDataBanner what="Medication schedules and the administration history" />
+        )}
         {tab === "due" ? (
           <DueTodayTab onAddSchedule={addSchedule} />
         ) : tab === "schedules" ? (

@@ -47,14 +47,46 @@ export const OIDC_CALLBACK_PATH = "/auth/callback"
 
 /**
  * AI routing on the real API: `GET /observations/review-queue`, `GET /observations/{id}/ai-result`
- * and `POST /observations/{id}/route`. The backend hasn't finished these yet, so they are off
- * unless NEXT_PUBLIC_ENABLE_AI_ROUTING=true. While off, API mode makes none of these calls: the
- * Review screen shows a "not connected yet" notice and the review counts are left out. Demo mode
- * (no API base URL) keeps the full review flow on the in-browser data.
+ * and `POST /observations/{id}/route`. The backend hasn't finished these yet. NEXT_PUBLIC_AI_ROUTING:
+ *   - `demo` (default): the three endpoints are answered in the browser by src/services/remote/triage-demo.ts
+ *     with collection-shaped responses on the live animals; everything else stays on the live API.
+ *     Review screens show a "Demo AI data" note. Routing decisions aren't saved.
+ *   - `live`: call the real endpoints (the old NEXT_PUBLIC_ENABLE_AI_ROUTING=true also means this).
+ *   - `off`: call nothing; the Review screen shows a "not connected yet" notice and review counts are left out.
+ * Demo mode (no API base URL) keeps the full review flow on the in-browser data whatever this says.
  */
-export const AI_ROUTING_ENABLED = process.env.NEXT_PUBLIC_ENABLE_AI_ROUTING === "true"
+export type AiRoutingMode = "live" | "demo" | "off"
 
-/** True in API mode while the AI routing endpoints are switched off. */
+const AI_ROUTING_RAW = process.env.NEXT_PUBLIC_AI_ROUTING
+export const AI_ROUTING_MODE: AiRoutingMode =
+  AI_ROUTING_RAW === "live" || process.env.NEXT_PUBLIC_ENABLE_AI_ROUTING === "true" ? "live" : AI_ROUTING_RAW === "off" ? "off" : "demo"
+
+/** True in API mode while the AI routing endpoints are switched off entirely. */
 export function aiRoutingUnavailable(): boolean {
-  return isApiMode() && !AI_ROUTING_ENABLED
+  return isApiMode() && AI_ROUTING_MODE === "off"
+}
+
+/** True in API mode while the AI routing endpoints are served from local demo responses. */
+export function aiRoutingDemo(): boolean {
+  return isApiMode() && AI_ROUTING_MODE === "demo"
+}
+
+/**
+ * Cases (`/cases…`) and medication (`/medication/…`, `/animals/{id}/medication`) data in API mode:
+ *   - `demo` (default): answered in the browser by src/services/remote/demo/ with collection-shaped
+ *     responses built on the live staying animals; changes stay in memory until the page reloads.
+ *   - `live`: call the real endpoints.
+ * NEXT_PUBLIC_CASES_DATA and NEXT_PUBLIC_MEDICATION_DATA set each area on its own.
+ */
+export type DemoArea = "review" | "cases" | "medication"
+
+const DATA_MODE: Record<Exclude<DemoArea, "review">, "live" | "demo"> = {
+  cases: process.env.NEXT_PUBLIC_CASES_DATA === "live" ? "live" : "demo",
+  medication: process.env.NEXT_PUBLIC_MEDICATION_DATA === "live" ? "live" : "demo",
+}
+
+/** True in API mode while this area is served from local demo responses instead of the API. */
+export function isDemoData(area: DemoArea): boolean {
+  if (area === "review") return aiRoutingDemo()
+  return isApiMode() && DATA_MODE[area] === "demo"
 }

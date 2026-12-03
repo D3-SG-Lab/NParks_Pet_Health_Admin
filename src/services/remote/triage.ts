@@ -10,10 +10,15 @@ import { ApiError, isApiError } from "@/lib/errors"
 import type { AiReviewReason, Animal, Observation, RoutingAction } from "@/types/domain"
 
 import { animalsApi, observationsApi, timelineApi } from "../api/api-client"
+import { aiRoutingDemo } from "../api/config"
 import type { ApiRoutingAction, ClinicalSystem, ObservationAiResultDto, ReviewQueueItemDto } from "../api/types"
 import type { QueueCandidate, QueueCaseOption, QueueItem, QueueSort, TriageInfo } from "../observations"
 import { caseStatusOf, fromEpoch, listCaseDtos } from "./cases"
 import { numericId, speciesIdOf, staffRef, toAnimal } from "./mappers"
+import { demoTriageApi } from "./demo/triage"
+
+/** The AI routing endpoints, or their local demo stand-in while the backend isn't ready. */
+const aiApi = () => (aiRoutingDemo() ? demoTriageApi : observationsApi)
 
 const TO_API: Record<RoutingAction, ApiRoutingAction> = {
   timeline: "timeline-only",
@@ -107,7 +112,7 @@ function toQueueObservation(d: ReviewQueueItemDto): Observation {
 }
 
 export async function listReviewQueue(sort: QueueSort): Promise<{ items: QueueItem[]; triagedToday: number }> {
-  const rows = await observationsApi.reviewQueue()
+  const rows = await aiApi().reviewQueue()
   const nowMs = new Date(nowISO()).getTime()
   const items = rows.map((d): QueueItem => {
     const observation = toQueueObservation(d)
@@ -133,7 +138,7 @@ export async function listReviewQueue(sort: QueueSort): Promise<{ items: QueueIt
 /** `GET /observations/{id}/ai-result`; 404 means the AI produced no result. */
 async function loadAiResult(id: number): Promise<ObservationAiResultDto | null> {
   try {
-    return await observationsApi.aiResult(id)
+    return await aiApi().aiResult(id)
   } catch (e) {
     if (isApiError(e) && e.status === 404) return null
     throw e
@@ -202,7 +207,7 @@ export async function routeObservation(observationId: string, input: RouteInput)
     if (!input.finding?.trim()) throw new ApiError("VALIDATION", "Describe the finding for the new case.", "finding")
     if (!input.clinicalSystem) throw new ApiError("VALIDATION", "Pick the body system.", "clinicalSystem")
   }
-  const res = await observationsApi.route(numericId(observationId, "observation"), {
+  const res = await aiApi().route(numericId(observationId, "observation"), {
     action: TO_API[input.action],
     stayId: numericId(input.animalId, "animal"),
     caseId: input.action === "update_case" || input.action === "reopen_case" ? input.caseId : null,

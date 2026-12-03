@@ -15,7 +15,7 @@
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "test:e2e": "NEXT_DIST_DIR=.next-mock NEXT_PUBLIC_API_BASE_URL= npm run build && playwright test",
     "mock:api": "node mock-api/server.mjs",
-    "test:e2e:api": "NEXT_DIST_DIR=.next-api NEXT_PUBLIC_API_BASE_URL=http://localhost:7999 NEXT_PUBLIC_ENABLE_OIDC_LOGIN=true npm run build && playwright test -c playwright.api.config.ts"
+    "test:e2e:api": "NEXT_DIST_DIR=.next-api NEXT_PUBLIC_API_BASE_URL=http://localhost:7999 NEXT_PUBLIC_ENABLE_OIDC_LOGIN=true NEXT_PUBLIC_CASES_DATA=live NEXT_PUBLIC_MEDICATION_DATA=live npm run build && playwright test -c playwright.api.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.2",

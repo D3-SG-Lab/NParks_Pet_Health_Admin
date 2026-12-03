@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { z } from "zod"
 
 import { AiSummaryCard } from "@/components/common/ai-card"
+import { DemoDataBanner } from "@/components/common/api-banners"
 import { AnimalAvatar } from "@/components/common/avatars"
 import { EvidenceViewer, MediaThumb } from "@/components/common/evidence"
 import { BackLink } from "@/components/common/page-header"
@@ -217,6 +218,7 @@ export function CaseDetailView({ caseId }: { caseId: string }) {
     return (
       <div className="space-y-6">
         <BackLink href="/cases" label="Cases" />
+        <DemoDataBanner area="cases" />
         <Panel>
           <QueryError error={q.error} onRetry={() => void q.refetch()} title="Couldn’t load the case" />
         </Panel>

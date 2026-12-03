@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Download, MoreHorizontal } from "lucide-react"
 import { toast } from "sonner"
 
-import { ApiNotices } from "@/components/common/api-banners"
+import { ApiNotices, DemoDataBanner } from "@/components/common/api-banners"
 import { AnimalAvatar } from "@/components/common/avatars"
 import { PageTabs, SearchInput } from "@/components/common/filters"
 import { PageHeader } from "@/components/common/page-header"
@@ -150,6 +150,7 @@ export function CasesScreen() {
           shortcut
         />
       </div>
+      <DemoDataBanner area="cases" />
       <ApiNotices notices={list.data?.notices} />
 
       {list.isError ? (
